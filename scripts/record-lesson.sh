@@ -10,8 +10,30 @@
 #     --evidence-cmd "npm test" --evidence-out "Error: connect ECONNREFUSED ..."
 #
 # Every flag is required. A record without evidence is refused.
+#
+# Close one:  record-lesson.sh close .claude/lessons/<file>.md --resolution "..." [--by docs]
 
 set -euo pipefail
+
+# Close a lesson:  record-lesson.sh close <lesson-file> --resolution "what was done" [--by docs]
+if [ "${1:-}" = "close" ]; then
+  file="${2:-}"; shift 2 || true
+  resolution="" by="unknown"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --resolution) resolution="$2"; shift 2 ;;
+      --by) by="$2"; shift 2 ;;
+      *) echo "record-lesson close: unknown flag $1" >&2; exit 2 ;;
+    esac
+  done
+  [ -f "$file" ] || { echo "record-lesson close: no such lesson: $file" >&2; exit 2; }
+  [ -n "$resolution" ] || { echo "record-lesson close: refused, --resolution is required" >&2; exit 2; }
+  grep -q '^status: open$' "$file" || { echo "record-lesson close: $file is not open" >&2; exit 2; }
+  sed -i.bak 's/^status: open$/status: closed/' "$file" && rm -f "$file.bak"
+  printf '\n## Resolution\n%s: %s (by %s)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$resolution" "$by" >> "$file"
+  echo "$file"
+  exit 0
+fi
 
 agent="" title="" source="" says="" actual="" ecmd="" eout=""
 while [ $# -gt 0 ]; do
@@ -23,7 +45,7 @@ while [ $# -gt 0 ]; do
     --actual) actual="$2"; shift 2 ;;
     --evidence-cmd) ecmd="$2"; shift 2 ;;
     --evidence-out) eout="$2"; shift 2 ;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
     *) echo "record-lesson: unknown flag $1" >&2; exit 2 ;;
   esac
 done
