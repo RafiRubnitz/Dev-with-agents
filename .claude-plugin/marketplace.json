@@ -1,0 +1,13 @@
+{
+  "name": "rafi",
+  "owner": { "name": "Rafi Rubnitz", "url": "https://github.com/RafiRubnitz" },
+  "description": "Rafi's skills for Claude Code.",
+  "plugins": [
+    {
+      "name": "rafi-skills",
+      "source": "./",
+      "description": "Setup that builds per-project agent memory, a QA agent and a run-tests skill.",
+      "category": "engineering"
+    }
+  ]
+}

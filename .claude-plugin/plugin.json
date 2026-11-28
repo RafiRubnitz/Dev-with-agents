@@ -1,0 +1,9 @@
+{
+  "name": "rafi-skills",
+  "version": "0.1.0",
+  "description": "Rafi's development method for Claude Code: a setup that builds per-project agent memory, and agents that own one area each (QA first).",
+  "author": { "name": "Rafi Rubnitz", "url": "https://github.com/RafiRubnitz" },
+  "repository": "https://github.com/RafiRubnitz/rafi-skills",
+  "license": "MIT",
+  "keywords": ["engineering", "agents", "qa", "tests", "setup"]
+}
