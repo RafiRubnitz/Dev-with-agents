@@ -1,13 +1,17 @@
 {
-  "name": "rafi",
-  "owner": { "name": "Rafi Rubnitz", "url": "https://github.com/RafiRubnitz" },
+  "name": "rafi-rubnitz",
+  "owner": {
+    "name": "Rafi Rubnitz",
+    "url": "https://github.com/RafiRubnitz"
+  },
   "description": "Rafi's skills for Claude Code.",
   "plugins": [
     {
-      "name": "rafi-skills",
+      "name": "dev-with-agents",
       "source": "./",
-      "description": "Setup that builds per-project agent memory, a QA agent and a run-tests skill.",
-      "category": "engineering"
+      "description": "Rafi's development method: a setup that builds per-project agent memory, a QA agent and a run-tests skill.",
+      "category": "engineering",
+      "version": "0.1.0"
     }
   ]
 }

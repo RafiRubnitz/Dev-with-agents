@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Record one gap between what is written (docs, memory, a guide) and what
 # actually happens. Agents never edit .claude/lessons/ by hand; they run this.
-# The rafi-skills setup copies this file to .claude/scripts/record-lesson.sh.
+# The dev-with-agents setup copies this file to .claude/scripts/record-lesson.sh.
 #
 # Usage:
 #   record-lesson.sh --agent qa --title "test:unit needs docker" \

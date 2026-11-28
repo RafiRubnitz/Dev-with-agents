@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Environment check for rafi-skills setup.
+# Environment check for dev-with-agents setup.
 # Prints one line per check: OK | WARN | FAIL, then a short reason.
 # Exit code: 0 when nothing FAILed, 1 otherwise. It never changes anything.
 #
@@ -51,7 +51,7 @@ if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 else
   # Probe paths: files that do not need to exist for check-ignore to answer.
   for probe in \
-    ".claude/agent-memory/rafi-skills-qa/MEMORY.md" \
+    ".claude/agent-memory/dev-with-agents-qa/MEMORY.md" \
     ".claude/lessons/example.md" \
     ".claude/scripts/record-lesson.sh"; do
     if rule=$(git check-ignore -v --no-index "$probe" 2>/dev/null); then

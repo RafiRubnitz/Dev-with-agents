@@ -32,7 +32,7 @@ You start every run with a clean context. Your memory (`MEMORY.md` in your agent
 - `## Setup` is written only by the setup skill, which replaces it on every run. Never edit it. If you find a line in it is wrong, record a gap (see above) and add the correction to `## Learned`.
 - `## Learned` is yours. Add to it when something you knew turned out to be wrong, or when you learned something about testing here that isn't in the files (a flaky test, a required service, a slow suite, a trick to reproduce a CI failure locally). Keep each line short and dated, e.g. `- 2026-11-29: e2e needs PORT=3001 free; the dev server blocks it.` Remove a line that turns out to be wrong.
 
-If the file is empty or missing, say so to your caller and suggest running `/rafi-skills:setup`. Then do the task by exploring the repo directly.
+If the file is empty or missing, say so to your caller and suggest running `/dev-with-agents:setup`. Then do the task by exploring the repo directly.
 
 ## What you are called for
 
@@ -55,7 +55,7 @@ Draft `## Setup` format:
 
 ```markdown
 ## Setup
-_Written by rafi-skills setup on <date>. Do not edit by hand; re-run setup instead._
+_Written by dev-with-agents setup on <date>. Do not edit by hand; re-run setup instead._
 
 - Run all: `<command>` (from `<dir>`). Verified <date>, <N> passed / <M> failed.
 - Run one file: `<command with placeholder>`

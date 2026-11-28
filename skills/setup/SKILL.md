@@ -1,14 +1,14 @@
 ---
 name: setup
-description: "Set this repo up for rafi-skills: check the environment, let each agent explore its own area, ask only what the code can't answer, and write each agent's project memory. Run once per repo, and again to refresh."
+description: "Set this repo up for dev-with-agents: check the environment, let each agent explore its own area, ask only what the code can't answer, and write each agent's project memory. Run once per repo, and again to refresh."
 disable-model-invocation: true
 ---
 
-# rafi-skills setup
+# dev-with-agents setup
 
-Where Matt Pocock's setup writes config files, this setup fills in **agent memory**. The plugin ships general agents with `memory: project`. For each agent, this skill writes the `## Setup` section of its `MEMORY.md` in this repo, so the agent knows how its area works *in this project*. The agents' memory lives in `.claude/agent-memory/rafi-skills-<agent>/` and goes to git with the repo.
+Where Matt Pocock's setup writes config files, this setup fills in **agent memory**. The plugin ships general agents with `memory: project`. For each agent, this skill writes the `## Setup` section of its `MEMORY.md` in this repo, so the agent knows how its area works *in this project*. The agents' memory lives in `.claude/agent-memory/dev-with-agents-<agent>/` and goes to git with the repo.
 
-Agents in this version: **QA** (`rafi-skills:qa`). Domain, Tickets and Docs come in later versions; skip them.
+Agents in this version: **QA** (`dev-with-agents:qa`). Domain, Tickets and Docs come in later versions; skip them.
 
 Two rules for the whole skill:
 
@@ -53,15 +53,15 @@ When every check is `OK` (or the user accepted a remaining warning), go on.
 
 Read, don't assume:
 
-- `CLAUDE.md` and `AGENTS.md` at the repo root. Is there already a `## rafi-skills agents` block?
-- `.claude/agent-memory/rafi-skills-qa/MEMORY.md`. If it exists, this is a re-run: keep its `## Learned` section for step 5.
+- `CLAUDE.md` and `AGENTS.md` at the repo root. Is there already a `## dev-with-agents agents` block?
+- `.claude/agent-memory/dev-with-agents-qa/MEMORY.md`. If it exists, this is a re-run: keep its `## Learned` section for step 5.
 - `.claude/scripts/record-lesson.sh` and `.claude/lessons/`.
 
 ## 3. Let the agents explore
 
 Call each agent with the Agent tool, **in parallel** (one message, several Agent calls), and tell each one it is the setup. In this version that is only QA:
 
-> Agent `rafi-skills:qa`: "This is the rafi-skills setup, exploration mode. Explore how tests run in this repo, run them once to verify, and return your draft `## Setup` section, your open questions (most important first, each with a recommended answer) and any gaps you recorded. Do not write to your MEMORY.md."
+> Agent `dev-with-agents:qa`: "This is the dev-with-agents setup, exploration mode. Explore how tests run in this repo, run them once to verify, and return your draft `## Setup` section, your open questions (most important first, each with a recommended answer) and any gaps you recorded. Do not write to your MEMORY.md."
 
 If a previous `## Learned` exists, add it to the prompt so the agent can say which lines its new findings contradict.
 
@@ -75,7 +75,7 @@ On a re-run, also go through each `## Learned` line that contradicts the new dra
 
 Show the user the final `## Setup` draft for each agent and the CLAUDE.md block, and let them change it. Then write:
 
-1. **Agent memory.** For each agent, write `.claude/agent-memory/rafi-skills-<agent>/MEMORY.md` as:
+1. **Agent memory.** For each agent, write `.claude/agent-memory/dev-with-agents-<agent>/MEMORY.md` as:
 
    ```markdown
    # <Agent> memory: <repo name>
@@ -101,19 +101,19 @@ Show the user the final `## Setup` draft for each agent and the CLAUDE.md block,
 
    On a re-run this updates the script to the plugin's current version.
 
-3. **The CLAUDE.md block.** If `CLAUDE.md` exists, edit it; else if `AGENTS.md` exists, edit that; if neither exists, ask which one to create. If a `## rafi-skills agents` block exists, replace it in place; never add a second one, and don't touch the rest of the file. The block:
+3. **The CLAUDE.md block.** If `CLAUDE.md` exists, edit it; else if `AGENTS.md` exists, edit that; if neither exists, ask which one to create. If a `## dev-with-agents agents` block exists, replace it in place; never add a second one, and don't touch the rest of the file. The block:
 
    ```markdown
-   ## rafi-skills agents
+   ## dev-with-agents agents
 
-   Each agent owns one area and keeps its project knowledge in `.claude/agent-memory/rafi-skills-<agent>/MEMORY.md`.
+   Each agent owns one area and keeps its project knowledge in `.claude/agent-memory/dev-with-agents-<agent>/MEMORY.md`.
 
-   - **Tests:** run them with the `run-tests` skill (it reads QA's memory). Call the `rafi-skills:qa` agent to diagnose a failure you can't explain, for context before writing a test, for a coverage check, and for the verdict before a PR or done. QA never fixes code.
+   - **Tests:** run them with the `run-tests` skill (it reads QA's memory). Call the `dev-with-agents:qa` agent to diagnose a failure you can't explain, for context before writing a test, for a coverage check, and for the verdict before a PR or done. QA never fixes code.
    - **Gaps between docs and reality:** record each one with `.claude/scripts/record-lesson.sh` (see `--help`); never edit `.claude/lessons/` by hand. Keep working according to what you saw.
 
-   Set up by `/rafi-skills:setup` on <date>. Re-run it to refresh.
+   Set up by `/dev-with-agents:setup` on <date>. Re-run it to refresh.
    ```
 
 ## 6. Done
 
-Tell the user in a few lines: what each agent now knows, which files were written, and what to commit (`.claude/agent-memory/`, `.claude/lessons/`, `.claude/scripts/`, and the CLAUDE.md change). Suggest a commit; don't commit unless they ask. Mention that re-running `/rafi-skills:setup` refreshes `## Setup` and keeps what the agents learned.
+Tell the user in a few lines: what each agent now knows, which files were written, and what to commit (`.claude/agent-memory/`, `.claude/lessons/`, `.claude/scripts/`, and the CLAUDE.md change). Suggest a commit; don't commit unless they ask. Mention that re-running `/dev-with-agents:setup` refreshes `## Setup` and keeps what the agents learned.
