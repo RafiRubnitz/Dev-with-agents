@@ -113,7 +113,10 @@ class Env:
 
     async def agent(self, core, name: str) -> AgentId:
         events = core.events()
-        await core.submit(AgentCreate(agent_name=name, tools=["files"],
+        # the manager also gets the decide_permission tool, in case the design needs it
+        # enabled on the manager (a selector that matches no tool is harmless)
+        tools = ["files", DECIDE] if name == "manager" else ["files"]
+        await core.submit(AgentCreate(agent_name=name, tools=tools,
                                       settings=AgentSettings(working_dir=str(self.work))))
         async for event in events:
             if isinstance(event.payload, AgentCreated):
@@ -174,7 +177,9 @@ async def test_the_manager_approves_and_the_user_is_not_asked(env: Env) -> None:
     assert env.gateway.manager_requests, "the manager was never asked"
     asked = env.gateway.manager_requests[0].model_dump_json()
     assert "write_file" in asked and FILE_NAME in asked  # the manager sees what is asked
-    # the user never answered (run() was given no answer), yet the file was written
+    # the user never answered (run() was given no answer), yet the file was written,
+    # and no request was put in front of the user at all ("you are not asked")
+    assert env.user_requests == []
 
 
 async def test_the_manager_denies_and_the_worker_reads_why(env: Env) -> None:
@@ -188,6 +193,7 @@ async def test_the_manager_denies_and_the_worker_reads_why(env: Env) -> None:
 
     assert not env.written()
     assert DENY_REASON in env.worker_results(worker)
+    assert env.user_requests == []
 
 
 async def test_the_manager_escalates_and_the_request_waits_for_the_user(env: Env) -> None:
