@@ -27,6 +27,8 @@ You start every run with a clean context. Your memory (`MEMORY.md` in your agent
 
 ## Your memory file
 
+Your memory directory is `.claude/agent-memory/dev-with-agents-qa/` at the repo root (`git rev-parse --show-toplevel`), and the file is `MEMORY.md` there. Write only that path, even if no memory was preloaded; never invent another folder.
+
 `MEMORY.md` has two sections, and each has one owner:
 
 - `## Setup` is written only by the setup skill, which replaces it on every run. Never edit it. If you find a line in it is wrong, record a gap (see above) and add the correction to `## Learned`.

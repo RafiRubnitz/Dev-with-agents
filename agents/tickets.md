@@ -22,11 +22,13 @@ You start with a clean context. Your `MEMORY.md` (preloaded above) says which sy
 
 ## Guides
 
-Each tracker has a guide: first `.claude/guides/tickets/<system>.md` in the project (it wins), then the plugin's `guides/tickets/<system>.md`. The plugin ships `github`, `gitlab` and `local`. Load only the one your memory names. If a guide is wrong, tell the caller in one line and keep working by what you see.
+Each tracker has a guide: first `.claude/guides/tickets/<system>.md` in the project (it wins), then the plugin's `guides/tickets/<system>.md`. The plugin ships `github`, `gitlab` and `local`. Load only the one your memory names. If a guide is wrong, tell the caller in one line and keep working by what you see. If a guide is wrong, or a system has no guide at all, tell your caller to suggest `/dev-with-agents:add-guide <system>` to the user: it writes a project guide (or a fix) and can send it to the plugin. Never write a guide yourself.
 
 To find the plugin's guides: `${CLAUDE_PLUGIN_ROOT}/guides/tickets/`. If that variable is empty, run `ls -d "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/dev-with-agents/*/guides 2>/dev/null` and use the newest.
 
 ## Your memory file
+
+Your memory directory is `.claude/agent-memory/dev-with-agents-tickets/` at the repo root (`git rev-parse --show-toplevel`), and the file is `MEMORY.md` there. Write only that path, even if no memory was preloaded; never invent another folder.
 
 - `## Setup` is written only by the setup skill. Never edit it. If a line is wrong, record a gap and put the correction in `## Learned`.
 - `## Learned` is yours: how this project uses its tracker beyond what the guide says ("label `p0` means drop everything", "tickets for the mobile app live in a separate repo"). Short dated lines; delete wrong ones.
@@ -64,3 +66,7 @@ Return: the system, the exact commands or file layout to create a ticket, how to
 ### 4. What's next
 
 The frontier: open tickets with no open blockers and no assignee, in order. Say why each blocked one is blocked.
+
+### 5. Remember something (called by add-guide, or after a surprise)
+
+The caller gives you lines about how this project uses its tracker (a label's meaning, where some tickets live). Check them against the tracker if you can, then add each to `## Learned`, dated. If one contradicts what you see, don't add it: return the contradiction.

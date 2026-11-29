@@ -46,7 +46,7 @@ Without it, QA and Docs can't ask Domain (the Docs agent's gap check needs it), 
 
 **transcripts kept 30 days or less.** The `self-reflection` skill reads session transcripts, and Claude Code deletes them after `cleanupPeriodDays` (default 30). Offer to raise it, recommending 365, in `~/.claude/settings.json` (`{ "cleanupPeriodDays": 365 }`). It's a warning: continue either way.
 
-**git-ignored paths, or not a git repo.** The agent memory, `.claude/lessons/`, `.claude/learnings/` and `.claude/scripts/` must go to git, or the knowledge stays on one machine. Run `git check-ignore -v --no-index <path>` to see which rule ignores it, and offer the exact `.gitignore` exceptions. For example, when the rule is `.claude/`:
+**git-ignored paths, or not a git repo.** The agent memory, `.claude/lessons/`, `.claude/learnings/`, `.claude/guides/` and `.claude/scripts/` must go to git, or the knowledge stays on one machine. Run `git check-ignore -v --no-index <path>` to see which rule ignores it, and offer the exact `.gitignore` exceptions. For example, when the rule is `.claude/`:
 
 ```gitignore
 # was: .claude/
@@ -54,6 +54,7 @@ Without it, QA and Docs can't ask Domain (the Docs agent's gap check needs it), 
 !.claude/agent-memory/
 !.claude/lessons/
 !.claude/learnings/
+!.claude/guides/
 !.claude/scripts/
 ```
 
@@ -67,7 +68,7 @@ Read, don't assume:
 
 - `CLAUDE.md` and `AGENTS.md` at the repo root. Is there already a `## dev-with-agents agents` block?
 - `.claude/agent-memory/dev-with-agents-<agent>/MEMORY.md` for each of the four agents. If one exists, this is a re-run for that agent: keep its `## Learned` section for step 5.
-- `.claude/guides/`: if the project has its own guides, check them with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/check-guides.sh"` and tell the user about any that fail.
+- `.claude/guides/`: if the project has its own guides (usually written by `/dev-with-agents:add-guide`), check them with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/check-guides.sh" .claude/guides` and tell the user about any that fail. List them per agent: step 3 passes each agent its project guides.
 - `.claude/scripts/record-lesson.sh` and `.claude/lessons/`.
 
 ## 3. Let the agents explore
@@ -79,6 +80,8 @@ Call all four agents with the Agent tool **in parallel** (one message, four Agen
 - `dev-with-agents:tickets`: "Find where tickets live and how to read their state, and try the list command once. If there is no ticket system, say so and recommend one."
 - `dev-with-agents:docs`: "Find how docs are organized here, and where the glossary and decisions live."
 
+If the project has guides in `.claude/guides/<agent>/`, add to that agent's prompt: "This project has its own guides: <names>. A project guide wins over a plugin guide of the same name; name the ones that apply in your `Guides:` line." If a system has no guide anywhere, the agent should say so instead of guessing: "<system> has no guide".
+
 If a previous `## Learned` exists, add it to the prompt so the agent can say which lines its new findings contradict.
 
 ## 4. Present and ask
@@ -88,6 +91,7 @@ Show the user, briefly, what each agent found (two or three lines per agent, not
 Three questions come up when something is missing. Ask each only if exploration found it missing:
 
 - **No ticket system** (from Tickets): which one to set up. Recommend the one that fits where the repo is hosted (GitHub Issues for a GitHub remote, GitLab Issues for GitLab), and offer local markdown files, or a system the user describes. The user approves in a word.
+- **A system with no guide** (from any agent, for example tickets in Jira): there is no plugin or project guide for it. Don't write one here. Tell the user to run `/dev-with-agents:add-guide <system> [docs link]` and then re-run this setup, and continue the setup without it (recommended). Until then that agent works by exploring the system directly.
 - **No docs** (from Docs): whether to set up the structure from the docs guide's `## Set up` (recommended: yes, created lazily as content arrives).
 - **No knowledge source beyond files** (from Domain): whether to set one up (recommended: not now; Domain works by reading files).
 
@@ -113,7 +117,7 @@ Show the user the final `## Setup` draft for each agent and the CLAUDE.md block,
 
    Each `## Setup` must name the guides the agent should load (for example `Guides: github`), so the agent loads only those.
 
-2. **What the user agreed to set up.** For a ticket system, follow the `## Set up` section of its guide (`${CLAUDE_PLUGIN_ROOT}/guides/tickets/<system>.md`), then run its list command once to check it works. For a system the user described, write a project guide at `.claude/guides/tickets/<name>.md` from `guides/tickets/TEMPLATE.md` with what they told you, and check it with `check-guides.sh`. For docs, create only what the user agreed to, following `guides/docs/repo-files.md`. Update the agent's draft to match what now exists.
+2. **What the user agreed to set up.** For a ticket system, follow the `## Set up` section of its guide (`${CLAUDE_PLUGIN_ROOT}/guides/tickets/<system>.md`), then run its list command once to check it works. For a system with no guide, don't set it up or write a guide here: that is `/dev-with-agents:add-guide`, then a re-run of this setup. For docs, create only what the user agreed to, following `guides/docs/repo-files.md`. Update the agent's draft to match what now exists.
 
 3. **The gap script.** Copy the plugin's script into the project so every agent and the main session use the same one, and create the gaps folder:
 
@@ -144,7 +148,8 @@ Show the user the final `## Setup` draft for each agent and the CLAUDE.md block,
    - **Docs:** `dev-with-agents:docs` is the only writer of the glossary and the decision records, and fixes the gaps in `.claude/lessons/`. Send it approved terms and decisions; don't write those files yourself.
    - **Gaps between docs and reality:** record each one with `.claude/scripts/record-lesson.sh` (see `--help`); never edit `.claude/lessons/` by hand. Keep working according to what you saw.
    - **One question at a time** to the user, always with a recommended answer.
-   - **Something broken:** the `diagnosing-bugs` skill. **Not sure what to run:** `/dev-with-agents:ask-rafi`.
+   - **A system with no guide, or a guide that doesn't fit:** `/dev-with-agents:add-guide <system>`, then re-run `/dev-with-agents:setup`.
+- **Something broken:** the `diagnosing-bugs` skill. **Not sure what to run:** `/dev-with-agents:ask-rafi`.
    - **Flow:** `/dev-with-agents:grill-me` → `/dev-with-agents:to-spec` → `/dev-with-agents:to-tickets` → `/dev-with-agents:implement` (with `tdd`, `run-tests`, `code-review`) → the `pr` skill.
 
    Set up by `/dev-with-agents:setup` on <date>. Re-run it to refresh.
@@ -152,4 +157,4 @@ Show the user the final `## Setup` draft for each agent and the CLAUDE.md block,
 
 ## 6. Done
 
-Tell the user in a few lines: what each agent now knows, what was set up, which files were written, and what to commit (`.claude/agent-memory/`, `.claude/lessons/`, `.claude/scripts/`, and the CLAUDE.md change). Suggest a commit; don't commit unless they ask. Mention that re-running `/dev-with-agents:setup` refreshes `## Setup` and keeps what the agents learned.
+Tell the user in a few lines: what each agent now knows, what was set up, which files were written, and what to commit (`.claude/agent-memory/`, `.claude/lessons/`, `.claude/guides/`, `.claude/scripts/`, and the CLAUDE.md change). Suggest a commit; don't commit unless they ask. Mention that re-running `/dev-with-agents:setup` refreshes `## Setup` and keeps what the agents learned.

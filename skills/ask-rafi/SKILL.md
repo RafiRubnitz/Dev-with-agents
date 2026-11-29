@@ -53,6 +53,7 @@ The limit is the **smart zone**: the window (about 150k tokens) in which the mod
 
 - **Something's broken** → **`diagnosing-bugs`**. For the hard ones: the bug that resists a first look, the flake, the regression between two known-good states. It asks QA how failures are reproduced here, refuses to theorise until it has one command that goes red on this bug, then fixes with a regression test and hands what it learned to QA and to the lessons.
 - **"What should I work on next?"** → ask `dev-with-agents:tickets` for the frontier: open tickets with no open blockers and no assignee.
+- **An agent says a system has no guide, or its guide doesn't fit** → **`/dev-with-agents:add-guide <system>`**, then re-run setup so the agent loads it. It can also send the guide to the plugin as a PR.
 - **Docs feel wrong** → ask `dev-with-agents:docs` to go over open lessons. When it can't tell whether the doc or the code is right, it asks Domain, then you.
 
 ## Vocabulary underneath

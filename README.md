@@ -40,6 +40,7 @@ has two parts: `## Setup`, written only by the setup, and `## Learned`, written 
 | `/dev-with-agents:implement` | you | Ticket → code, test-first, with QA's verdict and a code review. |
 | `/dev-with-agents:implement-spec` | you | A whole spec in one run: implementer subagents across the ticket frontier, one integration branch. |
 | `/dev-with-agents:self-reflection` | you | Goes over a whole session (main and subagent transcripts), chunk by chunk, and records what you taught and what the agent learned from its actions, one file per learning in `.claude/learnings/`. Data only for now. |
+| `/dev-with-agents:add-guide` | you | A guide for a system an agent works with (Jira, Notion, a code-search source), or a fix to one that doesn't fit: from the system's docs and your answers, in the agent's template. Project-specific facts go to the agent's memory, not the guide. Saved in `.claude/guides/`; optionally sent to this repo as a PR. |
 | `/dev-with-agents:ask-rafi` | you | The router: which skill, flow or agent fits your situation. |
 | `diagnosing-bugs` | model | Hard bugs: a tight red loop first (QA says how failures reproduce here), then hypotheses, fix, regression test. |
 | `ask-domain` | model | Glossary and Domain's memory first; only unresolved words go to the Domain agent. |
@@ -64,10 +65,14 @@ general. The memory holds how *your* project uses it, and which guides to load.
 - `guides/tickets/`: `github`, `gitlab`, `local`
 - `guides/docs/`: `repo-files` (with `GLOSSARY-FORMAT.md`, `ADR-FORMAT.md`)
 
-To add one, copy the agent's `TEMPLATE.md`, fill every section, and run
-`scripts/check-guides.sh`, which rejects a guide missing a section. A project can override a
-guide with `.claude/guides/<agent>/<system>.md`. A mistake in a plugin guide is fixed by a PR to
-this repo; agents that spot one tell you and keep working by what they see.
+To add one, run `/dev-with-agents:add-guide <system> [docs link]` in your project. It reads the
+system's docs, tries its read commands, asks one question at a time about the rest, and writes
+the guide in the agent's `TEMPLATE.md` shape, checked by `scripts/check-guides.sh`. Facts that hold
+only for your project go to the agent's memory instead. It can then send the guide here as a PR,
+after `scripts/check-guide-leaks.sh` looks for project details left in it. By hand: copy the
+agent's `TEMPLATE.md`, fill every section, and run `scripts/check-guides.sh`. A project can override a
+guide with `.claude/guides/<agent>/<system>.md`. A mistake in a plugin guide is fixed with `add-guide` too: it writes a project override and can
+send the fix as a PR. Agents that spot one tell you and keep working by what they see.
 
 ## What it writes in your repo
 
@@ -76,6 +81,7 @@ this repo; agents that spot one tell you and keep working by what they see.
 .claude/scripts/record-lesson.sh                         # copied from the plugin
 .claude/lessons/                                         # one file per gap between docs and reality
 .claude/learnings/                                       # one file per learning, from self-reflection
+.claude/guides/<agent>/<system>.md                       # your own guides, from add-guide
 docs/specs/<feature>/requirements.md                     # from each grill
 CLAUDE.md                                                # a "## dev-with-agents agents" block
 ```

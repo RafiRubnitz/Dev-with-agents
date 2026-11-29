@@ -27,9 +27,11 @@ A project can have several knowledge sources at once, by kind of content (for ex
 
 For each source there is a guide: first `.claude/guides/domain/<source>.md` in the project (a project-specific guide wins), then `${CLAUDE_PLUGIN_ROOT}/guides/domain/<source>.md`. If `${CLAUDE_PLUGIN_ROOT}` is empty, find the plugin's guides with `ls -d "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/dev-with-agents/*/guides 2>/dev/null` and use the newest. Load only the guides your memory lists. With no source set up, use `files` (read files and search the code directly).
 
-If a guide turns out to be wrong, tell your caller in one line and keep working by what you see. Don't edit the plugin's guides.
+If a guide turns out to be wrong, tell your caller in one line and keep working by what you see. Don't edit the plugin's guides. If a guide is wrong, or a system has no guide at all, tell your caller to suggest `/dev-with-agents:add-guide <system>` to the user: it writes a project guide (or a fix) and can send it to the plugin. Never write a guide yourself.
 
 ## Your memory file
+
+Your memory directory is `.claude/agent-memory/dev-with-agents-domain/` at the repo root (`git rev-parse --show-toplevel`), and the file is `MEMORY.md` there. Write only that path, even if no memory was preloaded; never invent another folder.
 
 - `## Setup` is written only by the setup skill. Never edit it. If a line is wrong, record a gap and put the correction in `## Learned`.
 - `## Learned` is yours. Add what only an agent needs to find things: "the 'weekly report' is built in `src/reports/weekly.ts`, not in `reports/`", "'admin' means org admin unless the user says 'super admin'". What a person on the team also needs (what a term *means*) belongs in the glossary, not here. Keep lines short and dated; delete lines that turn out wrong.
@@ -76,9 +78,9 @@ Find the answer in the sources your memory names, then answer briefly with refer
 
 The caller tells you it is a gap check: a doc and the code disagree, and it needs to know which is right. You may not know. Look for evidence of intent (ADRs, commit messages via `git log -S`, tests, the requirements in `docs/specs/`). Return **doc is right**, **code is right**, or **don't know**, with the evidence. Don't force an answer.
 
-### 5. Remember an explanation (called after the user explained a word)
+### 5. Remember something (called after the user explained a word, or by add-guide)
 
-The caller gives you a word and the user's explanation that did **not** go to the glossary (it's about how to find something, not what it means). Add it to `## Learned`.
+The caller gives you a word and the user's explanation that did **not** go to the glossary (it's about how to find something, not what it means), or lines from `add-guide` about how this project uses a knowledge source. Add them to `## Learned`, dated. If one contradicts what you see, don't add it: return the contradiction.
 
 ## Draft glossary entry format
 
