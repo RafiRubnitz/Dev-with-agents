@@ -18,6 +18,17 @@ if (!file || !outDir) {
 let maxChars = 120000;
 const i = rest.indexOf("--max-chars");
 if (i >= 0) maxChars = Number(rest[i + 1]);
+if (!Number.isInteger(maxChars) || maxChars < 2000) {
+  console.error("session-chunks: --max-chars must be a whole number, 2000 or more");
+  process.exit(2);
+}
+if (!fs.existsSync(file)) {
+  console.error(`session-chunks: no such file: ${file}`);
+  process.exit(1);
+}
+// The Read tool cuts lines longer than 2000 characters, so long lines are wrapped,
+// and a message bigger than a chunk is split across chunks, each part keeping its L<n>.
+const WRAP = 1000;
 
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + ` …[+${s.length - n} chars]` : s);
 const oneLine = (s) => s.replace(/\s+/g, " ").trim();
@@ -49,6 +60,8 @@ function render(d) {
 const lines = fs.readFileSync(file, "utf8").split("\n");
 fs.mkdirSync(outDir, { recursive: true });
 const base = path.basename(file, ".jsonl");
+// Drop chunks left by an earlier run, so the folder holds only this run's.
+for (const f of fs.readdirSync(outDir)) if (f.startsWith(`${base}-chunk-`)) fs.rmSync(path.join(outDir, f));
 const chunks = [];
 let buf = [], from = null, to = null, size = 0;
 const flush = () => {
@@ -59,6 +72,20 @@ const flush = () => {
   buf = []; from = null; size = 0;
 };
 
+const wrap = (s) => {
+  const out = [];
+  for (const l of s.split("\n")) {
+    if (l.length <= WRAP) { out.push(l); continue; }
+    for (let k = 0; k < l.length; k += WRAP) out.push((k ? "  … " : "") + l.slice(k, k + WRAP));
+  }
+  return out;
+};
+const add = (n, rows) => {
+  if (from === null) from = n;
+  to = n;
+  for (const r of rows) { buf.push(r); size += r.length + 1; }
+};
+
 lines.forEach((raw, idx) => {
   if (!raw.trim()) return;
   let d;
@@ -67,12 +94,21 @@ lines.forEach((raw, idx) => {
   if (!text) return;
   const n = idx + 1;
   if (text === "BOUNDARY") { flush(); return; }
-  const entry = `L${n} ${text}`;
-  if (size + entry.length > maxChars && buf.length) flush();
-  if (from === null) from = n;
-  to = n;
-  buf.push(entry);
-  size += entry.length + 1;
+  const rows = wrap(`L${n} ${text}`);
+  const len = rows.reduce((a, r) => a + r.length + 1, 0);
+  if (size + len > maxChars && buf.length) flush();
+  if (len <= maxChars) { add(n, rows); return; }
+  // One message bigger than a chunk: split it, and mark where it goes on.
+  let part = [];
+  let partSize = 0;
+  for (const r of rows) {
+    if (partSize + r.length + 1 > maxChars && part.length) {
+      add(n, part); flush();
+      part = [`L${n} (continued)`]; partSize = part[0].length + 1;
+    }
+    part.push(r); partSize += r.length + 1;
+  }
+  add(n, part);
 });
 flush();
 

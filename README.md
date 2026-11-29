@@ -82,6 +82,14 @@ CLAUDE.md                                                # a "## dev-with-agents
 
 Commit all of it, so the knowledge is shared.
 
+## Tests
+
+The plugin's scripts have tests, with no dependencies beyond Node 20+ and bash:
+
+```bash
+node --test tests/*.test.mjs
+```
+
 ## Credits
 
 The structure, and the adapted `to-spec`, `to-tickets`, `implement`, `implement-spec`, `tdd`, `code-review`, `pr`, `diagnosing-bugs`, `ask-rafi` (from `ask-matt`), the helpers,

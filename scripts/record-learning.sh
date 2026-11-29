@@ -15,6 +15,7 @@ set -euo pipefail
 
 src="" session="" lines="" quote="" learning="" transcript="main"
 while [ $# -gt 0 ]; do
+  case "$1" in -h|--help) ;; --*) if [ $# -lt 2 ]; then echo "record-learning: $1 needs a value" >&2; exit 2; fi ;; esac
   case "$1" in
     --source) src="$2"; shift 2 ;;
     --session) session="$2"; shift 2 ;;
@@ -29,7 +30,7 @@ done
 
 missing=()
 for v in src session lines quote learning; do
-  [ -n "${!v}" ] || missing+=("$v")
+  [ -n "$(printf '%s' "${!v}" | tr -d '[:space:]')" ] || missing+=("$v")
 done
 if [ ${#missing[@]} -gt 0 ]; then
   echo "record-learning: refused, missing: ${missing[*]} (evidence is required)" >&2
@@ -60,7 +61,8 @@ branch=$(git -C "$root" branch --show-current 2>/dev/null || true)
 [ -n "$branch" ] || branch="(none)"
 
 slug=$(printf '%s' "$learning" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -d- -f1-8 | cut -c1-60)
-[ -n "$slug" ] || slug="learning"
+# A learning with no Latin letters (Hebrew, say) gets a short hash, so names stay distinct.
+[ -n "$slug" ] || slug="learning-$(printf '%s' "$learning" | cksum | cut -c1-8 | tr -d ' ')"
 day=$(date +%Y-%m-%d)
 file="$dir/$day-$slug.md"
 n=2
@@ -75,9 +77,9 @@ while [ -e "$file" ]; do file="$dir/$day-$slug-$n.md"; n=$((n+1)); done
   echo "branch: $branch"
   echo "---"
   echo
-  echo "$learning"
+  printf '%s\n' "$learning"
   echo
-  echo "$qline"
+  printf '%s\n' "$qline"
 } > "$file"
 
 echo "$file"

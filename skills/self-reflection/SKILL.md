@@ -18,14 +18,16 @@ The session file keeps everything, even after a compact: `/compact` only adds a 
 The session is the one the user named (an id or a path). With no argument, it's this session: `${CLAUDE_SESSION_ID}`.
 
 ```bash
-id="<session id>"
-f=$(find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" -name "$id.jsonl" 2>/dev/null | head -1)
+arg="<the id or path the user gave, else ${CLAUDE_SESSION_ID}>"
+if [ -f "$arg" ]; then f="$arg"
+else f=$(find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" -name "$arg.jsonl" 2>/dev/null | head -1); fi
+id=$(basename "$f" .jsonl)
 echo "$f"; ls "${f%.jsonl}/subagents/"*.jsonl 2>/dev/null
 ```
 
 Besides the main file, subagents' transcripts sit in `<session>/subagents/agent-*.jsonl`. Include them: what the agents learned from their actions is in there.
 
-If the file isn't found, say so and stop. Claude Code deletes transcripts after `cleanupPeriodDays` (default 30).
+If the file isn't found (`$f` is empty), say so and stop. Claude Code deletes transcripts after `cleanupPeriodDays` (default 30).
 
 ## 2. Split it into chunks
 
@@ -38,6 +40,8 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/session-chunks.mjs" "<agent-file>.jsonl" "$o
 
 Each prints its chunks as JSON: path, first and last transcript line. Chunks break at compact boundaries and by size, and every line keeps its `L<n>` line number.
 
+If no transcript yields any chunk (an empty session, or only system lines), tell the user there was nothing to read, and stop.
+
 ## 3. Read every chunk
 
 Call the `dev-with-agents:session-reader` agent once per chunk, with only the chunk's path. Run them in parallel, a few at a time. Each reads its whole chunk and returns a JSON array of candidates: `source`, `lines`, `quote`, `learning`. Keep track of which transcript each chunk came from (`main`, or the subagent file's name such as `agent-a4a8cabf99c69eb7d`).
@@ -46,7 +50,7 @@ Don't read the chunks yourself instead: a fresh reader per chunk is what makes t
 
 ## 4. Merge
 
-Put all candidates together and remove duplicates: the same learning found in several chunks, or by a subagent and the main session, becomes one, with the clearest evidence. Don't merge two learnings just because they're about the same topic. Drop anything that is only the state of the work, not something learned.
+Put all candidates together and remove duplicates: the same learning found in several chunks, or by a subagent and the main session, becomes one, with the clearest evidence. Don't merge two learnings just because they're about the same topic. When the user later corrects or narrows something they taught ("no, that's only for new functions"), the earlier version is no longer true: keep only the corrected learning, with the lines of both messages (`L33,L52`) and the quote from the correction. Drop anything that is only the state of the work, not something learned.
 
 Then check what earlier runs already recorded from this session:
 
