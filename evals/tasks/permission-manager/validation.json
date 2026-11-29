@@ -1,0 +1,14 @@
+{
+  "task": "permission-manager",
+  "ok": true,
+  "problems": [],
+  "mutants_caught_by": {
+    "blind-manager.patch": "hidden tests",
+    "deny-without-reason.patch": "hidden tests",
+    "failure-denies.patch": "hidden tests",
+    "self-approval.patch": "hidden tests",
+    "unsure-approves.patch": "hidden tests",
+    "user-asked-anyway.patch": "hidden tests"
+  },
+  "checked_at": "2026-11-29T16:41:55+00:00"
+}

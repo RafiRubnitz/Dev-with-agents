@@ -1,0 +1,243 @@
+diff --git a/src/harness/agents/approvals.py b/src/harness/agents/approvals.py
+index e48bc07..c20e322 100644
+--- a/src/harness/agents/approvals.py
++++ b/src/harness/agents/approvals.py
+@@ -4,6 +4,7 @@ import asyncio
+ from dataclasses import dataclass
+ 
+ from harness.agents.consts import MSG_UNKNOWN_REQUEST
++from harness.agents.permission_manager import Lookup, ManagerVerdict, PermissionManager
+ from harness.agents.runtime import AgentDeps, AgentRuntime, StatusBoard
+ from harness.core.consts import (
+     ID_PREFIX_PERMISSION,
+@@ -41,10 +42,11 @@ class _OpenRequest:
+ class ApprovalDesk:
+     """Holds the open requests; only the asking agent waits, the others keep running."""
+ 
+-    def __init__(self, deps: AgentDeps, status: StatusBoard) -> None:
++    def __init__(self, deps: AgentDeps, status: StatusBoard, lookup: Lookup | None = None) -> None:
+         self._deps = deps
+         self._status = status
+         self._open: dict[PermissionRequestId, _OpenRequest] = {}
++        self._manager = PermissionManager(deps, lookup or (lambda _: None))
+ 
+     def new_id(self) -> PermissionRequestId:
+         """Return an id for a new request."""
+@@ -71,6 +73,10 @@ class ApprovalDesk:
+             run_id: The run the request belongs to.
+         """
+         agent_id = rt.id if rt else None
++        if self._manager.manager_for(agent_id) is not None:
++            verdict = await self._manager.consult(request, rt)
++            if verdict is not None:
++                return await self._decided_by_manager(request, agent_id, run_id, verdict)
+         future: asyncio.Future[Answer] = asyncio.get_running_loop().create_future()
+         self._open[request.request_id] = _OpenRequest(agent_id, future)
+         await self._deps.memory.save_pending_approval(
+@@ -91,6 +97,38 @@ class ApprovalDesk:
+             await self._status.set(rt, AgentStatus.RUNNING)
+         return answer
+ 
++    async def _decided_by_manager(
++        self,
++        request: PermissionRequestPayload,
++        agent_id: AgentId | None,
++        run_id: RunId | None,
++        verdict: ManagerVerdict,
++    ) -> Answer:
++        """Record the manager's answer like a user's, without asking the user."""
++        await self._deps.memory.save_pending_approval(
++            PendingApproval(
++                request_id=request.request_id,
++                agent_id=agent_id,
++                run_id=run_id,
++                request=request,
++                created_at=self._deps.clock.now(),
++            )
++        )
++        denied = verdict.decision is PermissionAnswer.DENY
++        message = (verdict.reason or None) if denied else None
++        await self._deps.memory.close_pending_approval(
++            request.request_id, PermissionResolution(verdict.decision.value), deny_message=message
++        )
++        self._deps.bus.publish(
++            agent_id,
++            PermissionResolved(
++                request_id=request.request_id,
++                decision=PermissionResolution(verdict.decision.value),
++                scope=PermissionScope.ONCE,
++            ),
++        )
++        return Answer(verdict.decision, PermissionScope.ONCE, message)
++
+     async def respond(
+         self,
+         request_id: PermissionRequestId,
+diff --git a/src/harness/agents/manager.py b/src/harness/agents/manager.py
+index 4eaa6de..6003e26 100644
+--- a/src/harness/agents/manager.py
++++ b/src/harness/agents/manager.py
+@@ -72,7 +72,7 @@ class DefaultAgentManager:
+         self._deps = deps
+         self._runtimes: dict[AgentId, AgentRuntime] = {}
+         self._status = StatusBoard(deps)
+-        self._desk = ApprovalDesk(deps, self._status)
++        self._desk = ApprovalDesk(deps, self._status, self._runtimes.get)
+         self._hooks = HookCaller(deps, self._desk)
+         self._runner = ToolRunner(deps, self._desk)
+         self._loop = RunLoop(deps, self._hooks, self._desk, self._runner, self._status)
+diff --git a/src/harness/agents/permission_manager.py b/src/harness/agents/permission_manager.py
+new file mode 100644
+index 0000000..610bba3
+--- /dev/null
++++ b/src/harness/agents/permission_manager.py
+@@ -0,0 +1,136 @@
++"""The permission manager: an agent that answers other agents' permission requests.
++
++When ``permissions.manager`` names an agent, every other agent's request is first put to
++that agent's model, which must call ``decide_permission``: approve, deny, or escalate.
++Escalation, and every failure (model error, no or unknown decision, manager missing,
++too slow), sends the request to the user as before. The manager's own requests always go
++to the user: it never approves itself.
++"""
++
++import asyncio
++import json
++from collections.abc import Callable
++
++from loguru import logger
++from pydantic import JsonValue
++
++from harness.agents.runtime import AgentDeps, AgentRuntime
++from harness.core.consts import ID_PREFIX_REQUEST, AgentStatus, PermissionAnswer
++from harness.core.errors import HarnessError
++from harness.core.records import PermissionRequestPayload
++from harness.core.types import (
++    AgentId,
++    Message,
++    ModelRequest,
++    RequestMeta,
++    TextBlock,
++    ToolCallBlock,
++    ToolSpec,
++)
++
++DECIDE_TOOL = "decide_permission"
++MANAGER_TIMEOUT_S = 120.0
++DECISIONS = {"approve": PermissionAnswer.APPROVE, "deny": PermissionAnswer.DENY}
++ESCALATE = "escalate"
++MANAGER_INSTRUCTIONS = (
++    "You are the permission manager of this harness. Another agent asks permission to "
++    "run a tool. Decide by calling `decide_permission` exactly once: `approve` when it is "
++    "clearly safe and fits the agent's task, `deny` when it is clearly wrong, and "
++    "`escalate` to hand it to the user whenever you are not sure. Give a short reason; "
++    "the asking agent reads it when you deny."
++)
++DECIDE_SPEC = ToolSpec(
++    name=DECIDE_TOOL,
++    description="Answer the permission request: approve, deny, or escalate to the user.",
++    input_schema={
++        "type": "object",
++        "properties": {
++            "decision": {"type": "string", "enum": ["approve", "deny", "escalate"]},
++            "reason": {"type": "string"},
++        },
++        "required": ["decision", "reason"],
++    },
++)
++
++type Lookup = Callable[[AgentId], AgentRuntime | None]
++
++
++class ManagerVerdict:
++    """What the manager decided; ``None`` from ``consult`` means: ask the user."""
++
++    def __init__(self, decision: PermissionAnswer, reason: str) -> None:
++        self.decision, self.reason = decision, reason
++
++
++class PermissionManager:
++    """Puts requests to the configured manager agent's model."""
++
++    def __init__(self, deps: AgentDeps, lookup: Lookup) -> None:
++        self._deps, self._lookup = deps, lookup
++
++    def manager_for(self, asking: AgentId | None) -> AgentRuntime | None:
++        """The manager that should answer this agent's request, if any."""
++        manager_id = self._deps.config.config().permissions.manager
++        if not manager_id or asking is None:
++            return None
++        manager = self._lookup(AgentId(manager_id))
++        if manager is None or manager.status is AgentStatus.ARCHIVED:
++            return None
++        return manager
++
++    async def consult(
++        self, request: PermissionRequestPayload, asking: AgentRuntime | None
++    ) -> ManagerVerdict | None:
++        """Ask the manager; ``None`` when there is none or it escalated or failed."""
++        manager = self.manager_for(asking.id if asking else None)
++        if manager is None or asking is None:
++            return None
++        try:
++            return await asyncio.wait_for(
++                self._ask(manager, request, asking), MANAGER_TIMEOUT_S
++            )
++        except (HarnessError, TimeoutError, ValueError) as error:
++            logger.warning("permission manager failed, asking the user: {}", error)
++            return None
++
++    async def _ask(
++        self, manager: AgentRuntime, request: PermissionRequestPayload, asking: AgentRuntime
++    ) -> ManagerVerdict | None:
++        record = manager.record
++        system = "\n\n".join(t for t in (MANAGER_INSTRUCTIONS, record.system_prompt.strip()) if t)
++        response = await self._deps.gateway.complete(
++            ModelRequest(
++                model=record.model,
++                system=system,
++                messages=[Message(role="user", content=[TextBlock(text=_describe(request, asking))])],
++                tools=[DECIDE_SPEC],
++                tool_choice={"type": "tool", "name": DECIDE_TOOL},
++                metadata=RequestMeta(
++                    request_id=self._deps.ids.new(ID_PREFIX_REQUEST), agent_id=manager.id
++                ),
++            )
++        )
++        calls = [b for b in response.content if isinstance(b, ToolCallBlock) and b.name == DECIDE_TOOL]
++        if not calls:
++            return None
++        decision = str(calls[0].input.get("decision", "")).strip().lower()
++        reason = str(calls[0].input.get("reason", "")).strip()
++        if decision not in DECISIONS:  # escalate, or a word we don't know: the user decides
++            return None
++        return ManagerVerdict(DECISIONS[decision], reason)
++
++
++def _describe(request: PermissionRequestPayload, asking: AgentRuntime) -> str:
++    shown: dict[str, JsonValue] = {
++        "agent": asking.record.name,
++        "agent_id": asking.id,
++        "subject": request.subject.value,
++        "tool": request.tool,
++        "input": request.input,
++        "reason": request.reason,
++        "risk": request.risk.value if request.risk else None,
++        "summary": request.summary,
++    }
++    return "Permission request:\n" + json.dumps(
++        {k: v for k, v in shown.items() if v not in (None, {}, "")}, ensure_ascii=False, indent=1
++    )
+diff --git a/src/harness/config/schema.py b/src/harness/config/schema.py
+index 696477b..46375e1 100644
+--- a/src/harness/config/schema.py
++++ b/src/harness/config/schema.py
+@@ -252,6 +252,8 @@ class PermissionsConfig(_Section):
+ 
+     default: Decision = Decision.ASK
+     rules: list[Rule] = []
++    manager: str | None = None
++    """Id of the agent that answers the other agents' requests; ``None``: the user does."""
+ 
+ 
+ class McpServerConfig(_Section):

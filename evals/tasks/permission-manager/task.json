@@ -1,0 +1,30 @@
+{
+  "kind": "code",
+  "repo": "https://github.com/RafiRubnitz/harness-for-agents",
+  "commit": "a2a0990b999b860c2a523b5dea7722e33ad730d9",
+  "setup": [
+    "uv sync -q"
+  ],
+  "test_cmd": [
+    "uv",
+    "run",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "regression": [
+    "tests/unit"
+  ],
+  "protected": [
+    "tests"
+  ],
+  "hidden_dest": "tests/_hidden_eval",
+  "flaky_runs": 3,
+  "timeout_s": 900,
+  "regression_deselect": [
+    "tests/unit/tools/test_shell_and_execution.py::test_shell_runs_in_the_working_dir_and_streams_output",
+    "tests/unit/tools/test_shell_and_execution.py::test_shell_timeout_kills_the_process_tree",
+    "tests/unit/tools/test_shell_and_execution.py::test_stop_kills_a_long_shell_command_and_its_children"
+  ]
+}
