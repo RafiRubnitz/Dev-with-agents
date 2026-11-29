@@ -16,6 +16,6 @@ Implement the work the user describes in a spec or ticket.
 4. **Run tests** through the `run-tests` skill: single files often, the whole suite once at the end. Run typechecking regularly if the project has it. A failure you can't explain goes to `dev-with-agents:qa` for diagnosis; you fix it.
 5. **Get the verdict.** When the work is done, call `dev-with-agents:qa` and ask for its verdict on this ticket. On FAIL, fix and ask again.
 6. **Review.** Call the Skill tool with `code-review`.
-7. **Commit** to the current branch. Tell the user what's done, QA's verdict, and the manual checks from the requirements that are still to do. Suggest the `pr` skill for the PR body.
+7. **Commit** to the current branch. If that is the default branch (`main`, `master`, or what `git symbolic-ref refs/remotes/origin/HEAD` names), first create a branch named after the ticket (`git switch -c <ticket-slug>`) and commit there, so the work can go up as a PR without rewriting history. Tell the user what's done, QA's verdict, and the manual checks from the requirements that are still to do. Suggest the `pr` skill for the PR body.
 
 You may change the ticket's status yourself (anyone may, for now), following how the Tickets agent said this project does it.
