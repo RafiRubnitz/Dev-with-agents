@@ -30,6 +30,8 @@ A **seam** is the public boundary you test at: the interface where you observe b
 
 **Test only at agreed seams.** If the spec already agreed the seams, use them. Otherwise, before writing any test, propose the seams and confirm them with the user in one question, with a one-line note per seam on what it catches and what it misses. No test is written at an unconfirmed seam.
 
+When the shape of that interface is itself in question (how deep the module is, where the seam belongs, what the interface should expose), call the Skill tool with `codebase-design` for the vocabulary. It is a reference to consult, not a session to run.
+
 The requirements' `[test, required]` points (in `docs/specs/<feature>/requirements.md` and the ticket's "a test checks that ..." criteria) must each end up with a test.
 
 ## Anti-patterns

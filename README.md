@@ -37,11 +37,17 @@ has two parts: `## Setup`, written only by the setup, and `## Learned`, written 
 | `/dev-with-agents:to-spec` | you | Requirements and conversation → a spec, published where Tickets says. |
 | `/dev-with-agents:to-tickets` | you | Spec → tracer-bullet tickets with blocking edges; required tests become acceptance criteria. |
 | `/dev-with-agents:implement` | you | Ticket → code, test-first, with QA's verdict and a code review. |
+| `/dev-with-agents:implement-spec` | you | A whole spec in one run: implementer subagents across the ticket frontier, one integration branch. |
+| `/dev-with-agents:ask-rafi` | you | The router: which skill, flow or agent fits your situation. |
+| `diagnosing-bugs` | model | Hard bugs: a tight red loop first (QA says how failures reproduce here), then hypotheses, fix, regression test. |
 | `ask-domain` | model | Glossary and Domain's memory first; only unresolved words go to the Domain agent. |
 | `run-tests` | model | Runs tests the way QA's memory says, on the caller's model. |
 | `tdd` | model | Red-green at agreed seams, with test context from QA. |
 | `code-review` | model | Standards and Spec reviews in parallel, plus QA's verdict. |
 | `pr` | model | A PR body, with QA's verdict as evidence. |
+
+Helpers, copied from Matt with small hooks into the agents: `/dev-with-agents:handoff`,
+`/dev-with-agents:wait-what`, `prototype`, `research`, `codebase-design`, `writing-for-agents`.
 
 Two rules hold everywhere: **one question at a time**, always with a recommended answer, and
 **agents find the facts, you decide**. Nothing is enforced with hooks yet; who may run tests or
@@ -75,7 +81,7 @@ Commit all of it, so the knowledge is shared.
 
 ## Credits
 
-The structure, and the adapted `to-spec`, `to-tickets`, `implement`, `tdd`, `code-review`, `pr`,
+The structure, and the adapted `to-spec`, `to-tickets`, `implement`, `implement-spec`, `tdd`, `code-review`, `pr`, `diagnosing-bugs`, `ask-rafi` (from `ask-matt`), the helpers,
 the grill's design-tree method, the ticket guides and the glossary/ADR formats, come from
 [Matt Pocock's skills](https://github.com/mattpocock/skills) (MIT). The `pr` skill's Summary
 visuals come from Dex Horthy's `show-me` (see `skills/pr/CREDITS.md`).
