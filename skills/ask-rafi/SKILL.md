@@ -41,7 +41,7 @@ Two rules hold everywhere: **one question at a time** to the user, always with a
 
    Either way, code is built with **`tdd`** (one red-green slice at a time, test context from QA, runs through `run-tests`) and closed with **`code-review`** (Standards and Spec, plus QA's verdict). When the work goes up as a pull request, the **`pr`** skill shapes the body with QA's verdict as evidence.
 
-4. **Closing the loop** (coming): a self-reflection step that looks back over the session and feeds what was learned into the agents' memory. Until it exists, tell the owning agent directly (for example, ask QA to remember a flaky test).
+4. **`/dev-with-agents:self-reflection`** closes the loop, at the end of a task. It goes over the whole session (the transcript keeps everything, even after a compact), chunk by chunk with a fresh reader per chunk, and records what you taught and what the agent learned from its actions, one file per learning in `.claude/learnings/`. For now it only collects data; nothing reads the learnings yet. To change an agent's behaviour now, tell the owning agent directly (for example, ask QA to remember a flaky test).
 
 ### Context hygiene
 

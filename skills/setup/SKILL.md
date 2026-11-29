@@ -44,13 +44,16 @@ It prints `OK`, `WARN` or `FAIL` per check and changes nothing. Deal with each l
 
 Without it, QA and Docs can't ask Domain (the Docs agent's gap check needs it), and they fall back to reading files themselves, which is weaker. It is still a warning: continue the setup either way, and say what won't work until it's fixed. The variable takes effect only after a restart, so the rest of this setup runs with the current depth (the setup itself only needs depth 1).
 
-**git-ignored paths, or not a git repo.** The agent memory, `.claude/lessons/` and `.claude/scripts/` must go to git, or the knowledge stays on one machine. Run `git check-ignore -v --no-index <path>` to see which rule ignores it, and offer the exact `.gitignore` exceptions. For example, when the rule is `.claude/`:
+**transcripts kept 30 days or less.** The `self-reflection` skill reads session transcripts, and Claude Code deletes them after `cleanupPeriodDays` (default 30). Offer to raise it, recommending 365, in `~/.claude/settings.json` (`{ "cleanupPeriodDays": 365 }`). It's a warning: continue either way.
+
+**git-ignored paths, or not a git repo.** The agent memory, `.claude/lessons/`, `.claude/learnings/` and `.claude/scripts/` must go to git, or the knowledge stays on one machine. Run `git check-ignore -v --no-index <path>` to see which rule ignores it, and offer the exact `.gitignore` exceptions. For example, when the rule is `.claude/`:
 
 ```gitignore
 # was: .claude/
 .claude/*
 !.claude/agent-memory/
 !.claude/lessons/
+!.claude/learnings/
 !.claude/scripts/
 ```
 
