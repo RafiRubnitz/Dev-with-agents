@@ -69,7 +69,7 @@ Read, don't assume:
 
 ## 3. Let the agents explore
 
-Call all four agents with the Agent tool **in parallel** (one message, four Agent calls), and tell each one it is the setup. Each prompt starts with: "This is the dev-with-agents setup, exploration mode. Do not write to your MEMORY.md. Return your draft `## Setup` section, your open questions (most important first, each with a recommended answer), and any gaps you recorded." Then add:
+Call all four agents with the Agent tool **in parallel** (one message, four Agent calls), and tell each one it is the setup. Each prompt starts with: "This is the dev-with-agents setup, exploration mode. Do not write to your MEMORY.md, and do not record gaps: return them instead, each with source, what it says, what actually happens and the evidence. Return your draft `## Setup` section, your open questions (most important first, each with a recommended answer), and the gaps." Then add:
 
 - `dev-with-agents:domain`: "Find what the project does, its main modules, where docs are, which knowledge sources exist, and project terms missing from the glossary (as draft entries)."
 - `dev-with-agents:qa`: "Find how tests run here, and run them once to verify."
@@ -124,7 +124,11 @@ Show the user the final `## Setup` draft for each agent and the CLAUDE.md block,
 
    On a re-run this updates the script to the plugin's current version.
 
-4. **The CLAUDE.md block.** If `CLAUDE.md` exists, edit it; else if `AGENTS.md` exists, edit that; if neither exists, ask which one to create. If a `## dev-with-agents agents` block exists, replace it in place; never add a second one, and don't touch the rest of the file. The block:
+   Then record the gaps the agents returned, **once each**: several agents often find the same gap, so merge those (same source, same claim) into one record, crediting the agent that brought the best evidence. Skip a gap that already has an open lesson with the same source (`grep -l '^status: open' .claude/lessons/*.md | xargs -r grep -l '^source: <source>'`).
+
+4. **Glossary terms and docs.** If the user approved draft glossary entries from Domain, call `dev-with-agents:docs` once with them to write; it is the only writer of the glossary. Don't write `GLOSSARY.md` yourself.
+
+5. **The CLAUDE.md block.** If `CLAUDE.md` exists, edit it; else if `AGENTS.md` exists, edit that; if neither exists, ask which one to create. If a `## dev-with-agents agents` block exists, replace it in place; never add a second one, and don't touch the rest of the file. The block:
 
    ```markdown
    ## dev-with-agents agents

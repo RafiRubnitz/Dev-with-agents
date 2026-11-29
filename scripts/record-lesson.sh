@@ -35,7 +35,7 @@ if [ "${1:-}" = "close" ]; then
   exit 0
 fi
 
-agent="" title="" source="" says="" actual="" ecmd="" eout=""
+force=0 agent="" title="" source="" says="" actual="" ecmd="" eout=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --agent) agent="$2"; shift 2 ;;
@@ -45,6 +45,7 @@ while [ $# -gt 0 ]; do
     --actual) actual="$2"; shift 2 ;;
     --evidence-cmd) ecmd="$2"; shift 2 ;;
     --evidence-out) eout="$2"; shift 2 ;;
+    --force) force=1; shift ;;
     -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
     *) echo "record-lesson: unknown flag $1" >&2; exit 2 ;;
   esac
@@ -62,6 +63,17 @@ fi
 root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 dir="$root/.claude/lessons"
 mkdir -p "$dir"
+
+# One open lesson per source: point to the existing one instead of duplicating it.
+if [ "$force" != 1 ]; then
+  for f in "$dir"/*.md; do
+    [ -f "$f" ] || continue
+    if grep -qx 'status: open' "$f" && grep -qxF "source: $source" "$f"; then
+      echo "record-lesson: an open lesson already covers $source: $f (pass --force to add another)" >&2
+      exit 3
+    fi
+  done
+fi
 
 slug=$(printf '%s' "$title" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -c1-60)
 [ -n "$slug" ] || slug="gap"

@@ -9,7 +9,7 @@ Memory records the exact folder.
 ## Read state
 - One feature per directory: `tickets/<feature-slug>/`, with `spec.md` and
   `issues/<NN>-<slug>.md`, numbered from `01`.
-- **List open:** `grep -L '^Status: done' tickets/*/issues/*.md`.
+- **List open:** `ls tickets/*/issues/*.md 2>/dev/null | xargs -r grep -iL '^Status: done'` (no output means no open tickets).
 - **Read one:** read the file; its history is under `## Comments` at the bottom.
 - **Blockers:** the `Blocked by: NN, NN` line near the top. A ticket can start when every file
   it lists has `Status: done`.
