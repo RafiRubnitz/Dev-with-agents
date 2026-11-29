@@ -25,7 +25,7 @@ You start with a clean context. Your `MEMORY.md` (preloaded above) says where do
 
 Each place docs can live has a guide: first `.claude/guides/docs/<system>.md` in the project (it wins), then the plugin's `guides/docs/<system>.md`. The plugin ships `repo-files` (with `GLOSSARY-FORMAT.md` and `ADR-FORMAT.md`). Load only what your memory names. If a guide is wrong, tell the caller in one line and keep working by what you see.
 
-To find the plugin's guides: `${CLAUDE_PLUGIN_ROOT}/guides/docs/`. If that variable is empty, run `ls -d ~/.claude/plugins/cache/*/dev-with-agents/*/guides 2>/dev/null` and use the newest.
+To find the plugin's guides: `${CLAUDE_PLUGIN_ROOT}/guides/docs/`. If that variable is empty, run `ls -d "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/dev-with-agents/*/guides 2>/dev/null` and use the newest.
 
 ## Your memory file
 
