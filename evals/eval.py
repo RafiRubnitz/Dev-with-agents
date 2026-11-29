@@ -51,6 +51,7 @@ PASS_ENV = [
 ]
 AGENT_TOOLS = "Read,Edit,Write,Glob,Grep,Bash,Agent,Task,Skill,TodoWrite,NotebookEdit"
 MAX_EXCHANGES = 12
+MIN_TASKS, MIN_REPS = 3, 2  # below this the report gives no verdict
 
 
 # ---------------------------------------------------------------- helpers
@@ -608,7 +609,10 @@ def report(results_dir):
         if not ci:
             continue
         verdict = "no evidence of a difference"
-        if ci[1] > 0 and (not noise or ci[0] > max(abs(noise[1]), abs(noise[2]))):
+        runs = min(len(by[t][a]) for t in by for a in ("plain", arm) if a in by[t])
+        if ci[3] < MIN_TASKS or runs < MIN_REPS:
+            verdict = f"too few runs to judge (need {MIN_TASKS}+ tasks with {MIN_REPS}+ runs each)"
+        elif ci[1] > 0 and (not noise or ci[0] > max(abs(noise[1]), abs(noise[2]))):
             verdict = "better than plain"
         elif ci[2] < 0:
             verdict = "worse than plain"
