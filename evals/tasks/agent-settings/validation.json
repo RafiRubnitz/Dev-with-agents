@@ -1,0 +1,14 @@
+{
+  "task": "agent-settings",
+  "ok": true,
+  "problems": [],
+  "mutants_caught_by": {
+    "frozen-copy.patch": "hidden tests",
+    "gateway-global-key.patch": "hidden tests",
+    "profile-global-in-model.patch": "hidden tests",
+    "profile-reset-frozen.patch": "hidden tests",
+    "secret-overwrites-global.patch": "hidden tests",
+    "unset-wipes-agent.patch": "hidden tests"
+  },
+  "checked_at": "2026-11-29T16:30:29+00:00"
+}

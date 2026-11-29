@@ -47,7 +47,7 @@ PLUGIN_COPY_EXCLUDE = {".git", "evals", "tests", "node_modules"}
 PASS_ENV = [
     "PATH", "LANG", "LC_ALL", "TERM", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy",
     "http_proxy", "no_proxy", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE",
-    "ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "UV_CACHE_DIR",
+    "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "UV_CACHE_DIR",
 ]
 AGENT_TOOLS = "Read,Edit,Write,Glob,Grep,Bash,Agent,Task,Skill,TodoWrite,NotebookEdit"
 MAX_EXCHANGES = 12
@@ -241,6 +241,8 @@ def grade_patch(task, patch_text, parent, runs=1):
 def validate(task_id):
     """A task counts only if its hidden tests separate right from wrong (README: validity)."""
     task = load_task(task_id)
+    if task.get("live_checks"):
+        check_subscription_only()  # live checks call the real claude
     if task["kind"] != "code":
         return {"task": task_id, "ok": True, "note": "question task: checked by the answer key"}
     parent = Path(tempfile.mkdtemp(prefix="validate-"))
@@ -328,6 +330,31 @@ def fresh_config(parent):
     return home, cfg
 
 
+LIMIT_RE = re.compile(r"usage limit|rate limit|limit reached|extra usage|credit balance|\b429\b", re.I)
+PAID_AUTH_VARS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK",
+                  "CLAUDE_CODE_USE_VERTEX")
+
+
+class UsageLimitHit(RuntimeError):
+    """The subscription's limit was reached: stop everything rather than wait or pay."""
+
+
+def check_subscription_only():
+    """Refuse to run on anything billed per token: only a claude.ai subscription login."""
+    found = [v for v in PAID_AUTH_VARS if os.environ.get(v)]
+    if found:
+        sys.exit(f"refusing to run: {', '.join(found)} is set (that bills per token); "
+                 "unset it and use the subscription login")
+    p = subprocess.run(["claude", "auth", "status"], text=True, capture_output=True)
+    try:
+        status = json.loads(p.stdout)
+    except json.JSONDecodeError:
+        sys.exit("refusing to run: could not read `claude auth status`")
+    if status.get("authMethod") != "oauth_token" or status.get("apiProvider") != "firstParty":
+        sys.exit(f"refusing to run: login is {status.get('authMethod')}/{status.get('apiProvider')}, "
+                 "not a claude.ai subscription")
+
+
 def claude(prompt, cwd, env, model, plugin_dir=None, resume=None, tools=AGENT_TOOLS, timeout=3600):
     cmd = ["claude", "-p", prompt, "--output-format", "json", "--model", model]
     if tools:
@@ -342,6 +369,8 @@ def claude(prompt, cwd, env, model, plugin_dir=None, resume=None, tools=AGENT_TO
         d = json.loads(p.stdout)
     except json.JSONDecodeError:
         d = {"is_error": True, "result": (p.stdout + p.stderr)[-2000:]}
+    if d.get("is_error") and LIMIT_RE.search(str(d.get("result", "")) + p.stderr[-2000:]):
+        raise UsageLimitHit(str(d.get("result", ""))[:300])
     u = d.get("usage") or {}
     return {
         "session_id": d.get("session_id"), "result": d.get("result") or "",
@@ -463,7 +492,14 @@ def grade_answer(task, answer, env, model, parent):
     return {"success": all(c["ok"] for c in checks), "checks": checks}
 
 
+def run_cost(meta):
+    """Everything a run spent: the agent, the simulated user, and the plugin setup."""
+    parts = [meta.get("task_stats", {}), meta.get("setup", {})]
+    return sum(p.get("cost_usd", 0.0) + p.get("sim_cost_usd", 0.0) for p in parts)
+
+
 def cmd_run(a):
+    check_subscription_only()
     arms = load_arms()
     tasks = [load_task(t) for t in a.tasks.split(",")]
     for t in tasks:
@@ -474,10 +510,23 @@ def cmd_run(a):
     out.mkdir(parents=True, exist_ok=True)
     jobs = [(t, arm, rep) for rep in range(a.reps) for t in tasks for arm in a.arms.split(",")]
     random.Random(a.seed).shuffle(jobs)  # interleave arms so drift over time hits both alike
+    spent, done = 0.0, 0
     for t, arm, rep in jobs:
-        m = run_one(t, arm, arms[arm], rep, out, a.model, a.sim_model)
+        # stop before a run that would likely cross the cap (estimate: the most expensive run so far)
+        if a.budget and done and spent + max_run > a.budget:
+            log(f"budget: ${spent:.2f} of ${a.budget:.2f} spent; stopping, {len(jobs) - done} runs not started")
+            break
+        try:
+            m = run_one(t, arm, arms[arm], rep, out, a.model, a.sim_model)
+        except UsageLimitHit as e:
+            log(f"subscription limit reached ({e}); stopping, {len(jobs) - done} runs not finished")
+            break
+        cost = run_cost(m)
+        spent, done = spent + cost, done + 1
+        max_run = max(cost, max_run if done > 1 else 0.0)
         log(f"{t['id']}/{arm}/rep{rep}: success={m['success']} "
-            f"cost=${m['task_stats']['cost_usd']:.2f} questions={m['task_stats']['questions']}")
+            f"cost=${m['task_stats']['cost_usd']:.2f} questions={m['task_stats']['questions']} "
+            f"(total ${spent:.2f})")
     print(report(out))
 
 
@@ -576,6 +625,8 @@ def main():
     r.add_argument("--model", default="claude-sonnet-5-5")
     r.add_argument("--sim-model", default="claude-sonnet-5-5")
     r.add_argument("--seed", type=int, default=0)
+    r.add_argument("--budget", type=float, default=30.0,
+                   help="USD cap for the whole batch; 0 = none (live checks are not counted)")
     r.add_argument("--out")
     g = sub.add_parser("grade")
     g.add_argument("run_dir")

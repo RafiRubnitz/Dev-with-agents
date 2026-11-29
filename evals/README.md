@@ -82,12 +82,12 @@ facts instead of tests; each fact is checked separately against the final answer
 ```sh
 python3 evals/eval.py validate <task>...
 python3 evals/eval.py run --tasks a,b --arms plain,plain-b,plugin --reps 3 \
-    [--model claude-sonnet-5-5] [--sim-model claude-sonnet-5-5]
+    [--model claude-sonnet-5-5] [--sim-model claude-sonnet-5-5] [--budget 30]
 python3 evals/eval.py grade evals/results/<stamp>/<task>/<arm>/rep0
 python3 evals/eval.py report evals/results/<stamp>
 ```
 
-Arms are in `arms.json`. Jobs run in a shuffled order so drift over time hits all arms
+Runs use only a claude.ai subscription login: `run` (and `validate` for tasks with live checks) refuses to start if `ANTHROPIC_API_KEY` or a similar per-token variable is set, or if `claude auth status` is not an OAuth subscription login, and the whole batch stops at the first usage-limit error instead of waiting or retrying. `--budget` (default $30) is a hard cap on the batch: agent, simulated user and plugin setup together. The runner stops before a run that would likely cross it. Arms are in `arms.json`. Jobs run in a shuffled order so drift over time hits all arms
 alike. Results go to `evals/results/` (gitignored): per run a `transcript.json`,
 `diff.patch`, `grade.json` and `meta.json`; per batch a `report.md` with the paired
 success-rate difference and a 95% bootstrap interval over tasks and reps.

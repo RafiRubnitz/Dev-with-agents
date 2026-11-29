@@ -1,0 +1,458 @@
+diff --git a/src/harness/config/__init__.py b/src/harness/config/__init__.py
+index 5c74508..9de58f1 100644
+--- a/src/harness/config/__init__.py
++++ b/src/harness/config/__init__.py
+@@ -104,28 +104,40 @@ class ConfigManager(Protocol):
+         """Subscribe to rejected reloads."""
+         ...
+ 
+-    def secret(self, name: str) -> str:
+-        """Return a secret from the keyring."""
++    def secret(self, name: str, agent_id: AgentId | None = None) -> str:
++        """Return a secret from the keyring (the agent's own first, when given)."""
+         ...
+ 
+-    async def set_secret(self, name: str, value: str) -> None:
+-        """Store a secret in the keyring."""
++    async def set_secret(self, name: str, value: str, agent_id: AgentId | None = None) -> None:
++        """Store a secret in the keyring; with ``agent_id``, the agent's own."""
+         ...
+ 
+-    def expand(self, value: str) -> str:
+-        """Resolve ``${secret:..}`` / ``${env:..}`` references."""
++    def expand(self, value: str, agent_id: AgentId | None = None) -> str:
++        """Resolve ``${secret:..}`` / ``${env:..}`` references (agent secrets first)."""
++        ...
++
++    async def unset(self, key: str, layer: ConfigLayer, agent_id: AgentId | None = None) -> None:
++        """Remove a key from a layer so the value is inherited again."""
+         ...
+ 
+     def templates(self) -> list[AgentTemplate]:
+         """Return the agent templates."""
+         ...
+ 
+-    def user_profile(self) -> str:
+-        """Return ``user_profile.md``."""
++    def user_profile(self, agent_id: AgentId | None = None) -> str:
++        """Return the user profile; with ``agent_id``, the agent's own or else the global one."""
++        ...
++
++    def has_own_profile(self, agent_id: AgentId) -> bool:
++        """Whether the agent overrides the global user profile."""
++        ...
++
++    async def set_user_profile(self, text: str, agent_id: AgentId | None = None) -> None:
++        """Replace the global user profile, or one agent's own."""
+         ...
+ 
+-    async def set_user_profile(self, text: str) -> None:
+-        """Replace ``user_profile.md``."""
++    async def reset_user_profile(self, agent_id: AgentId) -> None:
++        """Drop the agent's own profile so it follows the global one."""
+         ...
+ 
+     async def reload(self) -> None:
+diff --git a/src/harness/config/layers.py b/src/harness/config/layers.py
+index a4092ce..6d19871 100644
+--- a/src/harness/config/layers.py
++++ b/src/harness/config/layers.py
+@@ -177,6 +177,25 @@ def set_path(data: Tree, key: str, value: JsonValue) -> Tree:
+     return updated
+ 
+ 
++def delete_path(data: Tree, key: str) -> Tree:
++    """Return a copy of the tree without a dotted key; empty parents are dropped too."""
++    head, _, rest = key.partition(KEY_SEPARATOR)
++    updated: Tree = dict(data)
++    if head not in updated:
++        return updated
++    if not rest:
++        del updated[head]
++        return updated
++    child = updated[head]
++    if isinstance(child, dict):
++        pruned = delete_path(child, rest)
++        if pruned:
++            updated[head] = pruned
++        else:
++            del updated[head]
++    return updated
++
++
+ def top_level(key: str) -> str:
+     """Return the first segment of a dotted key."""
+     return split_key(key)[0]
+diff --git a/src/harness/config/manager.py b/src/harness/config/manager.py
+index 870fcf9..65096a6 100644
+--- a/src/harness/config/manager.py
++++ b/src/harness/config/manager.py
+@@ -27,6 +27,7 @@ from harness.config.consts import (
+ from harness.config.layers import (
+     Layer,
+     Tree,
++    delete_path,
+     flatten,
+     get_path,
+     matches_prefix,
+@@ -361,6 +362,29 @@ class FileConfigManager:
+             self._raise_on_errors(issues)
+         await self._store.set_config_overrides(agent_id, updated)
+ 
++    async def unset(self, key: str, layer: ConfigLayer, agent_id: AgentId | None = None) -> None:
++        """Remove a key from a layer so the value is inherited again ("reset to global").
++
++        Only the agent layer can be reset; removing a key that isn't set does nothing.
++
++        Raises:
++            ConfigError: The layer is not the agent layer, or no agent was given.
++        """
++        if layer is not ConfigLayer.AGENT:
++            raise ConfigError(MSG_LAYER_NOT_WRITABLE.format(layer=layer.value))
++        if agent_id is None:
++            raise ConfigError(MSG_AGENT_ID_REQUIRED)
++        if self._store is None:
++            raise ConfigError(MSG_NO_STORE)
++        current = self._agents.get(agent_id, {})
++        updated = delete_path(current, key)
++        if updated == current:
++            return
++        self._agents[agent_id] = updated
++        await self._store.set_config_overrides(agent_id, updated)
++        self._cache.clear()
++        await self._notify([key])
++
+     async def set_agent_layer(self, agent_id: AgentId, overrides: Tree) -> None:
+         """Replace an agent's whole layer (template copy at creation, ``template.apply``).
+ 
+@@ -421,31 +445,40 @@ class FileConfigManager:
+ 
+     # --- secrets, templates, profile -------------------------------------------------
+ 
+-    def secret(self, name: str) -> str:
++    def secret(self, name: str, agent_id: AgentId | None = None) -> str:
+         """Return a secret from the keyring and register it for log redaction.
+ 
++        With ``agent_id``, the agent's own secret wins; without one, the global secret.
++
+         Raises:
+             SecretMissingError: The secret is not set.
+         """
+-        value = self._secrets.get(name)
++        value = _AgentSecrets(self._secrets, agent_id).get(name)
+         if value is None:
+             raise SecretMissingError(MSG_SECRET_MISSING.format(name=name))
+         register_secret(value)
+         return value
+ 
+-    async def set_secret(self, name: str, value: str) -> None:
+-        """Store a secret in the keyring (never in YAML)."""
++    def has_own_secret(self, name: str, agent_id: AgentId) -> bool:
++        """Whether the agent has its own secret (and is not using the global one)."""
++        return self._secrets.get(agent_secret_name(name, agent_id)) is not None
++
++    async def set_secret(self, name: str, value: str, agent_id: AgentId | None = None) -> None:
++        """Store a secret in the keyring (never in YAML); with ``agent_id``, the agent's own."""
+         register_secret(value)
+-        await asyncio.to_thread(self._secrets.set, name, value)
++        key = name if agent_id is None else agent_secret_name(name, agent_id)
++        await asyncio.to_thread(self._secrets.set, key, value)
+ 
+-    def expand(self, value: str) -> str:
++    def expand(self, value: str, agent_id: AgentId | None = None) -> str:
+         """Replace ``${secret:x}`` / ``${env:X}`` references in a config string.
+ 
++        With ``agent_id``, the agent's own secrets come before the global ones.
++
+         Raises:
+             ConfigError: A reference is malformed or names an unset variable.
+             SecretMissingError: A referenced secret is not set.
+         """
+-        expanded = expand(value, self._secrets, self._env)
++        expanded = expand(value, _AgentSecrets(self._secrets, agent_id), self._env)
+         if expanded != value:
+             register_secret(expanded)
+         return expanded
+@@ -457,16 +490,52 @@ class FileConfigManager:
+             logger.warning("template skipped: {}", found.message)
+         return templates
+ 
+-    def user_profile(self) -> str:
+-        """Return the content of ``user_profile.md`` (empty when missing)."""
++    def user_profile(self, agent_id: AgentId | None = None) -> str:
++        """Return the user profile (empty when missing).
++
++        With ``agent_id``: the agent's own profile, or the global one when it has none.
++        """
++        if agent_id is not None and self.has_own_profile(agent_id):
++            return self._home.profile_for(agent_id).read_text(encoding=FILE_ENCODING)
+         path = self._home.user_profile_file
+         return path.read_text(encoding=FILE_ENCODING) if path.is_file() else ""
+ 
+-    async def set_user_profile(self, text: str) -> None:
+-        """Replace ``user_profile.md``."""
+-        await asyncio.to_thread(write_text, self._home.user_profile_file, text)
++    def has_own_profile(self, agent_id: AgentId) -> bool:
++        """Whether the agent overrides the global user profile."""
++        return self._home.profile_for(agent_id).is_file()
++
++    async def set_user_profile(self, text: str, agent_id: AgentId | None = None) -> None:
++        """Replace the global ``user_profile.md``, or one agent's own profile."""
++        path = self._home.user_profile_file if agent_id is None else self._home.profile_for(agent_id)
++        await asyncio.to_thread(write_text, path, text)
++
++    async def reset_user_profile(self, agent_id: AgentId) -> None:
++        """Drop the agent's own profile, so it follows the global one again."""
++        await asyncio.to_thread(self._home.profile_for(agent_id).unlink, missing_ok=True)
+ 
+ 
+ def requires_restart(keys: list[str]) -> bool:
+     """Return whether any changed key only takes effect after a restart."""
+     return any(matches_prefix(key, RESTART_KEYS) for key in keys)
++
++
++def agent_secret_name(name: str, agent_id: AgentId) -> str:
++    """The keyring name of an agent's own secret."""
++    return f"{name}@{agent_id}"
++
++
++class _AgentSecrets:
++    """A secret store view where an agent's own secrets come before the global ones."""
++
++    def __init__(self, store: SecretStore, agent_id: AgentId | None) -> None:
++        self._store, self._agent_id = store, agent_id
++
++    def get(self, name: str) -> str | None:
++        if self._agent_id is not None:
++            own = self._store.get(agent_secret_name(name, self._agent_id))
++            if own is not None:
++                return own
++        return self._store.get(name)
++
++    def set(self, name: str, value: str) -> None:
++        self._store.set(name, value)
+diff --git a/src/harness/core/commands.py b/src/harness/core/commands.py
+index 42cfd50..0d402e4 100644
+--- a/src/harness/core/commands.py
++++ b/src/harness/core/commands.py
+@@ -156,18 +156,40 @@ class ConfigSet(_Command):
+ 
+ 
+ class ConfigSetSecret(_Command):
+-    """Store a secret in the keyring; never logged, never echoed in events."""
++    """Store a secret in the keyring; never logged, never echoed in events.
++
++    With ``agent_id`` the secret is that agent's own (e.g. its own API key); an agent
++    without its own secret uses the global one.
++    """
+ 
+     name: Literal[CommandName.CONFIG_SET_SECRET] = CommandName.CONFIG_SET_SECRET
+     secret_name: str
+     value: str = Field(repr=False)
++    agent_id: AgentId | None = None
++
++
++class ConfigUnset(_Command):
++    """Remove one key from a layer, so the value is inherited again ("reset to global")."""
++
++    name: Literal[CommandName.CONFIG_UNSET] = CommandName.CONFIG_UNSET
++    key: str
++    layer: ConfigLayer
++    agent_id: AgentId | None = None
+ 
+ 
+ class ProfileUpdate(_Command):
+-    """Replace ``user_profile.md``."""
++    """Replace ``user_profile.md``, or one agent's own profile when ``agent_id`` is set."""
+ 
+     name: Literal[CommandName.PROFILE_UPDATE] = CommandName.PROFILE_UPDATE
+     content: str
++    agent_id: AgentId | None = None
++
++
++class ProfileReset(_Command):
++    """Drop an agent's own profile, so it follows the global one again."""
++
++    name: Literal[CommandName.PROFILE_RESET] = CommandName.PROFILE_RESET
++    agent_id: AgentId
+ 
+ 
+ class TemplateApply(_Command):
+@@ -255,7 +277,9 @@ Command = Annotated[
+     | ContextCompact
+     | ConfigSet
+     | ConfigSetSecret
++    | ConfigUnset
+     | ProfileUpdate
++    | ProfileReset
+     | TemplateApply
+     | MemoryList
+     | MemoryAdd
+diff --git a/src/harness/core/consts.py b/src/harness/core/consts.py
+index 47abf66..5cc348d 100644
+--- a/src/harness/core/consts.py
++++ b/src/harness/core/consts.py
+@@ -24,7 +24,9 @@ class CommandName(StrEnum):
+     CONTEXT_COMPACT = "context.compact"
+     CONFIG_SET = "config.set"
+     CONFIG_SET_SECRET = "config.set_secret"
++    CONFIG_UNSET = "config.unset"
+     PROFILE_UPDATE = "profile.update"
++    PROFILE_RESET = "profile.reset"
+     TEMPLATE_APPLY = "template.apply"
+     MEMORY_LIST = "memory.list"
+     MEMORY_ADD = "memory.add"
+@@ -528,6 +530,7 @@ WORKSPACES_DIRNAME: Final = "workspaces"
+ LOGS_DIRNAME: Final = "logs"
+ BACKUPS_DIRNAME: Final = "backups"
+ THEMES_DIRNAME: Final = "themes"
++PROFILES_DIRNAME: Final = "profiles"
+ PROJECT_DIRNAME: Final = ".harness"
+ 
+ # --- Logging ---
+diff --git a/src/harness/core/utils/paths.py b/src/harness/core/utils/paths.py
+index 44119e0..5e6eaa0 100644
+--- a/src/harness/core/utils/paths.py
++++ b/src/harness/core/utils/paths.py
+@@ -17,6 +17,7 @@ from harness.core.consts import (
+     LOGS_DIRNAME,
+     SEMANTIC_DIRNAME,
+     TEMPLATES_DIRNAME,
++    PROFILES_DIRNAME,
+     THEMES_DIRNAME,
+     TOOLS_DIRNAME,
+     USER_PROFILE_FILENAME,
+@@ -100,6 +101,15 @@ class HarnessHome:
+         """User GUI themes."""
+         return self.root / THEMES_DIRNAME
+ 
++    @property
++    def profiles_dir(self) -> Path:
++        """Agents' own user profiles (one ``<agent_id>.md`` each)."""
++        return self.root / PROFILES_DIRNAME
++
++    def profile_for(self, agent_id: str) -> Path:
++        """One agent's own ``user_profile.md``; when missing the agent uses the global one."""
++        return self.profiles_dir / f"{agent_id}.md"
++
+     def workspace_for(self, agent_id: str) -> Path:
+         """Default working directory of one agent."""
+         return self.workspaces_dir / agent_id
+diff --git a/src/harness/dispatcher.py b/src/harness/dispatcher.py
+index 6b37622..298f2c6 100644
+--- a/src/harness/dispatcher.py
++++ b/src/harness/dispatcher.py
+@@ -41,6 +41,7 @@ from harness.tools.consts import WEB_SECRET_NAME
+ 
+ _TEMPLATE_SKIPPED_FIELDS = frozenset({"name", "agent_name", "template"})
+ _SECRETS_KEY = "secrets"
++_PROFILE_KEY = "user_profile"
+ _USER = MemorySource.USER
+ _CHANGE_KIND, _CHANGE_TAGS, _CHANGE_PINNED = "kind", "tags", "pinned"
+ 
+@@ -236,13 +237,20 @@ class CommandDispatcher:
+                     keys=[command.key], restart_required=requires_restart([command.key])
+                 )
+                 parts.bus.publish(command.agent_id, changed)
++            case c.ConfigUnset():
++                await parts.config.unset(command.key, command.layer, command.agent_id)
++                parts.bus.publish(command.agent_id, ConfigChanged(keys=[command.key]))
+             case c.ConfigSetSecret():
+-                await parts.config.set_secret(command.secret_name, command.value)
++                await parts.config.set_secret(command.secret_name, command.value, command.agent_id)
+                 # no value in the event: front ends re-read which keys are set
+                 changed = ConfigChanged(keys=[f"{_SECRETS_KEY}.{command.secret_name}"])
+                 parts.bus.publish(None, changed)
+             case c.ProfileUpdate():
+-                await parts.config.set_user_profile(command.content)
++                await parts.config.set_user_profile(command.content, command.agent_id)
++                parts.bus.publish(command.agent_id, ConfigChanged(keys=[_PROFILE_KEY]))
++            case c.ProfileReset():
++                await parts.config.reset_user_profile(command.agent_id)
++                parts.bus.publish(command.agent_id, ConfigChanged(keys=[_PROFILE_KEY]))
+             case c.TaskCancel():
+                 await parts.tools.cancel_background(command.task_id)
+             case c.FileRestore():
+diff --git a/src/harness/models/__init__.py b/src/harness/models/__init__.py
+index 189f9fe..80ef387 100644
+--- a/src/harness/models/__init__.py
++++ b/src/harness/models/__init__.py
+@@ -7,10 +7,22 @@ from typing import Protocol
+ from harness.config import ConfigManager, LimitsConfig
+ from harness.core.consts import ErrorKind, ProviderId
+ from harness.core.errors import ConfigError, GatewayError
+-from harness.core.types import Clock, ModelProfile, ModelRequest, ModelResponse, StreamEvent
++from harness.core.types import (
++    AgentId,
++    Clock,
++    ModelProfile,
++    ModelRequest,
++    ModelResponse,
++    StreamEvent,
++)
+ from harness.models import consts
+ from harness.models.adapters.anthropic import AnthropicAdapter
+-from harness.models.adapters.base import AdapterSettings, ProviderAdapter, SettingsProvider
++from harness.models.adapters.base import (
++    CALLING_AGENT,
++    AdapterSettings,
++    ProviderAdapter,
++    SettingsProvider,
++)
+ from harness.models.adapters.openai import DeepSeekAdapter, OpenAIAdapter
+ from harness.models.budget import BudgetGuard, BudgetNotifier, CostLedger
+ from harness.models.call_log import CallSink, JsonlCallLog
+@@ -54,8 +66,9 @@ def provider_settings(config: ConfigManager, provider: ProviderId) -> SettingsPr
+                 provider=provider,
+                 model="",
+             )
++        agent_id = CALLING_AGENT.get()
+         try:
+-            api_key = config.expand(entry.api_key)
++            api_key = config.expand(entry.api_key, AgentId(agent_id) if agent_id else None)
+         except ConfigError as error:
+             raise GatewayError(
+                 error.message, kind=ErrorKind.AUTH, provider=provider, model=""
+diff --git a/src/harness/models/adapters/base.py b/src/harness/models/adapters/base.py
+index 11dc360..3b0ad7b 100644
+--- a/src/harness/models/adapters/base.py
++++ b/src/harness/models/adapters/base.py
+@@ -1,6 +1,7 @@
+ """The provider adapter protocol: implement it to add a provider."""
+ 
+ from collections.abc import AsyncIterator, Callable
++from contextvars import ContextVar
+ from dataclasses import dataclass
+ from typing import Protocol
+ 
+@@ -22,6 +23,9 @@ class AdapterSettings:
+ 
+ type SettingsProvider = Callable[[], AdapterSettings]
+ 
++CALLING_AGENT: ContextVar[str | None] = ContextVar("harness_calling_agent", default=None)
++"""The agent a model call is made for; set by the gateway so settings can use its own key."""
++
+ 
+ class ProviderAdapter(Protocol):
+     """Translates the internal request / response format to one provider and back.
+diff --git a/src/harness/models/gateway.py b/src/harness/models/gateway.py
+index e0db373..cdf9b3f 100644
+--- a/src/harness/models/gateway.py
++++ b/src/harness/models/gateway.py
+@@ -18,7 +18,7 @@ from harness.core.types import (
+     StreamEvent,
+ )
+ from harness.core.utils.time import elapsed_ms
+-from harness.models.adapters.base import ProviderAdapter
++from harness.models.adapters.base import CALLING_AGENT, ProviderAdapter
+ from harness.models.budget import BudgetGuard
+ from harness.models.call_log import CallSink
+ from harness.models.catalog import build_profiles, entry_profile, load_catalog
+@@ -162,6 +162,7 @@ class DefaultModelGateway:
+         """
+         if self._budget is not None:
+             await self._budget.check(req)
++        CALLING_AGENT.set(req.metadata.agent_id)  # adapters read the agent's own key
+         chain = self._chain(req.model)
+         state = _CallState()
+         failure: GatewayError | None = None
