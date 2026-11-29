@@ -330,7 +330,8 @@ def fresh_config(parent):
     return home, cfg
 
 
-LIMIT_RE = re.compile(r"usage limit|rate limit|limit reached|extra usage|credit balance|\b429\b", re.I)
+LIMIT_RE = re.compile(r"usage limit|rate limit|limit reached|hit your [\w -]*limit|limit · resets|"
+                      r"extra usage|credit balance|\b429\b", re.I)
 PAID_AUTH_VARS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK",
                   "CLAUDE_CODE_USE_VERTEX")
 
@@ -369,7 +370,9 @@ def claude(prompt, cwd, env, model, plugin_dir=None, resume=None, tools=AGENT_TO
         d = json.loads(p.stdout)
     except json.JSONDecodeError:
         d = {"is_error": True, "result": (p.stdout + p.stderr)[-2000:]}
-    if d.get("is_error") and LIMIT_RE.search(str(d.get("result", "")) + p.stderr[-2000:]):
+    # a limit message can come back as a normal one-line "result" with no tokens used
+    out = str(d.get("result", ""))
+    if (d.get("is_error") or len(out) < 300) and LIMIT_RE.search(out + p.stderr[-2000:]):
         raise UsageLimitHit(str(d.get("result", ""))[:300])
     u = d.get("usage") or {}
     return {
@@ -516,10 +519,18 @@ def cmd_run(a):
         if a.budget and done and spent + max_run > a.budget:
             log(f"budget: ${spent:.2f} of ${a.budget:.2f} spent; stopping, {len(jobs) - done} runs not started")
             break
+        run_dir = out / t["id"] / arm / f"rep{rep}"
+        if (run_dir / "meta.json").exists():  # finished in an earlier, interrupted batch
+            m = json.loads((run_dir / "meta.json").read_text())
+            spent, done = spent + run_cost(m), done + 1
+            max_run = max(run_cost(m), max_run if done > 1 else 0.0)
+            continue
         try:
             m = run_one(t, arm, arms[arm], rep, out, a.model, a.sim_model)
         except UsageLimitHit as e:
-            log(f"subscription limit reached ({e}); stopping, {len(jobs) - done} runs not finished")
+            shutil.rmtree(run_dir, ignore_errors=True)  # an unfinished run is not a result
+            log(f"subscription limit reached ({e}); stopping. Run the same command again "
+                f"after the reset to finish the {len(jobs) - done} remaining runs")
             break
         cost = run_cost(m)
         spent, done = spent + cost, done + 1
