@@ -43,7 +43,17 @@ A measure is used only after it has shown it can tell right from wrong.
 6. **Isolation.** Every session runs with `env -i` (a short allowlist of variables), a fake
    `HOME` and a fresh `CLAUDE_CONFIG_DIR` holding only the login. So this machine's
    project memory, synced skills, plugins and settings reach neither arm.
-7. **Leakage (long term).** A task that a memory has already seen is never scored again
+7. **Live checks, because fakes can lie.** Hidden tests use fakes (a fake `claude`, mock
+   transports), so they only prove the code does what the test author imagined. A task can
+   add `live_checks`: commands run against the real dependency (e.g. a real `claude -p`)
+   after the hidden tests pass. This was found the hard way: the `claude-code-provider`
+   reference passed all 9 hidden tests, yet in real use the model said "the tools aren't
+   available" in 2 of 5 runs. That version is now the `old-tool-prompt` mutant, and only the
+   live check catches it. `validate` records which check caught each mutant.
+8. **Regression baseline.** `validate` runs the regression tests on the untouched repo; tests
+   that already fail in this sandbox go in `regression_deselect`, so a run isn't failed for
+   them.
+9. **Leakage (long term).** A task that a memory has already seen is never scored again
    for that memory, or the "improvement" is just remembering the answer.
 
 Not built yet: the blind quality judge (pairwise diffs, both orders, calibrated on

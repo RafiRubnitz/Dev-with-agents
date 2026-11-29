@@ -1,0 +1,14 @@
+{
+  "task": "claude-code-provider",
+  "ok": true,
+  "problems": [],
+  "mutants_caught_by": {
+    "last-message-only.patch": "hidden tests",
+    "no-fallback.patch": "hidden tests",
+    "old-tool-prompt.patch": "live check",
+    "own-tools-on.patch": "hidden tests",
+    "reported-cost.patch": "hidden tests",
+    "retries-missing.patch": "hidden tests"
+  },
+  "checked_at": "2026-11-29T12:18:59+00:00"
+}

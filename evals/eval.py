@@ -164,6 +164,8 @@ def source_diff(ws, commit, task, setup_paths=()):
 def run_tests(ws, task, targets, label):
     xml = ws / f".eval-{label}.xml"
     cmd = list(task["test_cmd"]) + [f"--junitxml={xml}"] + list(targets)
+    if label == "regression":  # tests that already fail on the untouched repo in this sandbox
+        cmd += [f"--deselect={t}" for t in task.get("regression_deselect", [])]
     t0 = time.time()
     p = sh(cmd, cwd=ws, timeout=task["timeout_s"])
     cases = []
@@ -177,6 +179,28 @@ def run_tests(ws, task, targets, label):
     passed = p.returncode == 0 and cases and all(c["status"] != "fail" for c in cases)
     return {"passed": bool(passed), "returncode": p.returncode, "cases": cases,
             "seconds": round(time.time() - t0, 1), "tail": (p.stdout + p.stderr)[-1500:]}
+
+
+def run_live_checks(ws, task, parent, runs=1):
+    """Checks against the real thing (e.g. a real `claude -p`), for behaviour a fake can't prove.
+
+    Fakes only show the code does what the test author imagined; a live check shows it works
+    with the real dependency. Each command runs in the workspace with the task's live/ files
+    copied to .eval_live/, under the same isolation as the agents (fresh Claude config)."""
+    dest = ws / ".eval_live"
+    shutil.rmtree(dest, ignore_errors=True)
+    shutil.copytree(task["dir"] / "live", dest)
+    home, cfg = fresh_config(parent)
+    env = child_env(home, cfg)
+    results = []
+    for cmd in task["live_checks"]:
+        for i in range(runs):
+            t0 = time.time()
+            p = sh(cmd, cwd=ws, env=env, timeout=task["timeout_s"])
+            results.append({"cmd": cmd, "run": i, "passed": p.returncode == 0,
+                            "seconds": round(time.time() - t0, 1),
+                            "tail": (p.stdout + p.stderr)[-1500:]})
+    return results
 
 
 def install_hidden(ws, task):
@@ -197,9 +221,17 @@ def grade_patch(task, patch_text, parent, runs=1):
             return {"success": False, "applied": False, "error": str(e)}
         hidden_target = install_hidden(ws, task)
         hidden = [run_tests(ws, task, [hidden_target], f"hidden{i}") for i in range(runs)]
-        regression = run_tests(ws, task, task["regression"], "regression") if task["regression"] else None
-        ok = all(h["passed"] for h in hidden) and (regression is None or regression["passed"])
-        return {"success": ok, "applied": True, "hidden": hidden, "regression": regression}
+        hidden_ok = all(h["passed"] for h in hidden)
+        # Later stages only run while everything so far passed: a failed run costs no live calls.
+        regression = (run_tests(ws, task, task["regression"], "regression")
+                      if task["regression"] and hidden_ok else None)
+        live = (run_live_checks(ws, task, parent, runs)
+                if task.get("live_checks") and hidden_ok and (regression is None or regression["passed"])
+                else None)
+        ok = (hidden_ok and (regression is None or regression["passed"])
+              and (not task.get("live_checks") or (live is not None and all(x["passed"] for x in live))))
+        return {"success": ok, "applied": True, "hidden": hidden, "regression": regression,
+                "live": live}
     finally:
         shutil.rmtree(ws, ignore_errors=True)
 
@@ -214,10 +246,18 @@ def validate(task_id):
     parent = Path(tempfile.mkdtemp(prefix="validate-"))
     problems = []
     try:
-        log(f"{task_id}: start state must fail the hidden tests")
+        log(f"{task_id}: start state must fail the hidden tests, and pass the regression tests")
         start = grade_patch(task, "", parent)
-        if start["success"]:
+        if start["success"] or all(h["passed"] for h in start.get("hidden", [])):
             problems.append("hidden tests pass with no change at all: they test nothing new")
+        if task["regression"]:
+            ws, _ = make_workspace(task, parent)
+            base = run_tests(ws, task, task["regression"], "regression")
+            shutil.rmtree(ws, ignore_errors=True)
+            if not base["passed"]:
+                bad = [c["name"] for c in base["cases"] if c["status"] == "fail"]
+                problems.append("regression tests already fail on the untouched repo here; "
+                                f"add them to regression_deselect: {bad[:20]}")
         log(f"{task_id}: reference must pass {task['flaky_runs']} times in a row")
         ref = grade_patch(task, (task["dir"] / "reference.patch").read_text(), parent, task["flaky_runs"])
         if not ref["success"]:
@@ -228,12 +268,15 @@ def validate(task_id):
             log(f"{task_id}: mutant {m.name} must fail")
             r = grade_patch(task, m.read_text(), parent)
             caught = not r["success"]
-            mutants[m.name] = caught
+            mutants[m.name] = _stage(r) if caught else False
             if not caught:
                 problems.append(f"mutant {m.name} passes: the hidden tests are too weak")
+        if any(v == "regression tests" for v in mutants.values()):
+            problems.append("a mutant was caught only by the regression tests; make sure the "
+                            "hidden tests or live checks target what it breaks")
         if len(mutants) < 2:
             problems.append("needs at least 2 mutants (wrong but plausible solutions)")
-        out = {"task": task_id, "ok": not problems, "problems": problems, "mutants_caught": mutants,
+        out = {"task": task_id, "ok": not problems, "problems": problems, "mutants_caught_by": mutants,
                "checked_at": datetime.now(UTC).isoformat(timespec="seconds")}
         (task["dir"] / "validation.json").write_text(json.dumps(out, indent=2) + "\n")
         return out
@@ -241,10 +284,23 @@ def validate(task_id):
         shutil.rmtree(parent, ignore_errors=True)
 
 
+def _stage(result):
+    """Which check caught a failing patch: the first stage that failed."""
+    if not result.get("applied", True):
+        return "did not apply"
+    if not all(h["passed"] for h in result.get("hidden", [])):
+        return "hidden tests"
+    if result.get("regression") and not result["regression"]["passed"]:
+        return "regression tests"
+    return "live check"
+
+
 def _failures(result):
     fails = []
     for h in result.get("hidden", []):
-        fails += [c["name"] for c in h["cases"] if c["status"] == "fail"] or [h["tail"][-300:]]
+        if not h["passed"]:
+            fails += [c["name"] for c in h["cases"] if c["status"] == "fail"] or [h["tail"][-300:]]
+    fails += ["live: " + x["tail"][-300:] for x in result.get("live") or [] if not x["passed"]]
     reg = result.get("regression")
     if reg and not reg["passed"]:
         fails += ["regression: " + reg["tail"][-300:]]
