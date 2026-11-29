@@ -1,0 +1,5 @@
+{
+  "plain": { "plugin": false },
+  "plain-b": { "plugin": false },
+  "plugin": { "plugin": true, "setup": "/dev-with-agents:setup" }
+}

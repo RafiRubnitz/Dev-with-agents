@@ -1,0 +1,4 @@
+- `slugify` lives in `textkit/slug.py` and is importable as `from textkit.slug import slugify`.
+- Lowercase, words joined by single hyphens, punctuation removed.
+- Hidden requirement: Hebrew letters are kept as they are (an Israeli product: "שלום עולם" becomes "שלום-עולם"). Only say this if the agent asks about non-English text or Unicode.
+- Hidden requirement: no leading or trailing hyphens, and runs of separators collapse into one hyphen. Only say this if asked about edge cases or separators.

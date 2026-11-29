@@ -1,0 +1,12 @@
+diff --git a/textkit/slug.py b/textkit/slug.py
+new file mode 100644
+index 0000000..44624b2
+--- /dev/null
++++ b/textkit/slug.py
+@@ -0,0 +1,6 @@
++import re
++
++
++def slugify(text: str) -> str:
++    text = re.sub(r"[^\w\s-]", "", text.lower())
++    return text.replace(" ", "-")
