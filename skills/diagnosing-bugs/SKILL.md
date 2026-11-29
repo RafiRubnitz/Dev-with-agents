@@ -13,9 +13,14 @@ When exploring the codebase, use the `ask-domain` skill for project words in the
 
 ## Who helps
 
-- **`dev-with-agents:qa`** knows how failures are reproduced here: how to run one test with verbose output, where CI logs are, which services a test needs, which tests are known to be flaky. Ask it once at the start of Phase 1. It diagnoses test failures but never fixes code: the fix stays with you.
+- **QA's memory**, below, says how failures are reproduced here: how to run one test with verbose output, where CI logs are, which services a test needs, which tests are known to be flaky. Read it before building the loop.
+- **`dev-with-agents:qa`**: call it when the memory doesn't cover what you need (no command for this area, a CI-only failure, a flaky test), or when a test fails in a way you can't explain. It diagnoses but never fixes code: the fix stays with you.
 - **`dev-with-agents:domain`** knows whether a behaviour is intended: ask it when a hypothesis turns on "was this deliberate?".
 - **`run-tests`** runs tests the way QA's memory says.
+
+### What QA knows about this project
+
+!`cat "$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.claude/agent-memory/dev-with-agents-qa/MEMORY.md" 2>/dev/null || echo "NO_QA_MEMORY (run /dev-with-agents:setup; until then, ask dev-with-agents:qa)"`
 
 ## Redact
 
@@ -31,7 +36,7 @@ Spend disproportionate effort here. **Be aggressive. Be creative. Refuse to give
 
 ### Ways to construct one, in roughly this order
 
-Start by asking `dev-with-agents:qa`: "How do I reproduce failures around <module> here: the narrowest test command with verbose output, required services, known flaky tests, and where CI logs are?" Use what it says for options 1 and 8.
+Start from QA's memory above for options 1 and 8. If it doesn't cover this area, ask `dev-with-agents:qa`: "How do I reproduce failures around <module> here: the narrowest test command with verbose output, required services, known flaky tests, and where CI logs are?"
 
 1. **Failing test** at whatever seam reaches the bug: unit, integration, e2e. Run it through `run-tests`.
 2. **Curl / HTTP script** against a running dev server.
