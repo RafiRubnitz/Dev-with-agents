@@ -57,7 +57,7 @@ Don't write `MEMORY.md`. Find:
 
 "What's open", "what's blocked and by what", "what's the status of #12": run the guide's read commands and answer. For "why is it in this status", read the last comments and the label/status history.
 
-### 3. How to create tickets here (called by to-spec, to-tickets)
+### 3. How to create tickets here (called by `/dev-with-agents:to-spec` and `/dev-with-agents:to-tickets`)
 
 Return: the system, the exact commands or file layout to create a ticket, how to link a parent, how to set blockers, which labels or statuses to apply, and the traps from the guide. Keep it to what the caller needs to publish correctly.
 

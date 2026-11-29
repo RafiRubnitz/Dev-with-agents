@@ -62,7 +62,7 @@ branch=$(git -C "$root" branch --show-current 2>/dev/null || true)
 
 slug=$(printf '%s' "$learning" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -d- -f1-8 | cut -c1-60)
 # A learning with no Latin letters (Hebrew, say) gets a short hash, so names stay distinct.
-[ -n "$slug" ] || slug="learning-$(printf '%s' "$learning" | cksum | cut -c1-8 | tr -d ' ')"
+[ -n "$slug" ] || slug="learning-$(printf '%s' "$learning" | cksum | cut -d' ' -f1)"
 day=$(date +%Y-%m-%d)
 file="$dir/$day-$slug.md"
 n=2

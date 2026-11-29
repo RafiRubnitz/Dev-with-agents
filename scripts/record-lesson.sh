@@ -20,6 +20,7 @@ if [ "${1:-}" = "close" ]; then
   file="${2:-}"; shift 2 || true
   resolution="" by="unknown"
   while [ $# -gt 0 ]; do
+    case "$1" in --*) if [ $# -lt 2 ]; then echo "record-lesson close: $1 needs a value" >&2; exit 2; fi ;; esac
     case "$1" in
       --resolution) resolution="$2"; shift 2 ;;
       --by) by="$2"; shift 2 ;;
@@ -27,7 +28,7 @@ if [ "${1:-}" = "close" ]; then
     esac
   done
   [ -f "$file" ] || { echo "record-lesson close: no such lesson: $file" >&2; exit 2; }
-  [ -n "$resolution" ] || { echo "record-lesson close: refused, --resolution is required" >&2; exit 2; }
+  [ -n "$(printf '%s' "$resolution" | tr -d '[:space:]')" ] || { echo "record-lesson close: refused, --resolution is required" >&2; exit 2; }
   grep -q '^status: open$' "$file" || { echo "record-lesson close: $file is not open" >&2; exit 2; }
   sed -i.bak 's/^status: open$/status: closed/' "$file" && rm -f "$file.bak"
   printf '\n## Resolution\n%s: %s (by %s)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$resolution" "$by" >> "$file"
@@ -37,6 +38,7 @@ fi
 
 force=0 agent="" title="" source="" says="" actual="" ecmd="" eout=""
 while [ $# -gt 0 ]; do
+  case "$1" in --force|-h|--help) ;; --*) if [ $# -lt 2 ]; then echo "record-lesson: $1 needs a value" >&2; exit 2; fi ;; esac
   case "$1" in
     --agent) agent="$2"; shift 2 ;;
     --title) title="$2"; shift 2 ;;
@@ -53,12 +55,15 @@ done
 
 missing=()
 for v in agent title source says actual ecmd eout; do
-  [ -n "${!v}" ] || missing+=("$v")
+  [ -n "$(printf '%s' "${!v}" | tr -d '[:space:]')" ] || missing+=("$v")
 done
 if [ ${#missing[@]} -gt 0 ]; then
   echo "record-lesson: refused, missing: ${missing[*]} (evidence is required)" >&2
   exit 2
 fi
+
+title=$(printf '%s' "$title" | tr '\n' ' ')
+source=$(printf '%s' "$source" | tr '\n' ' ')
 
 root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 dir="$root/.claude/lessons"
@@ -76,7 +81,8 @@ if [ "$force" != 1 ]; then
 fi
 
 slug=$(printf '%s' "$title" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -c1-60)
-[ -n "$slug" ] || slug="gap"
+# A title with no Latin letters (Hebrew, say) gets a short hash, so names stay distinct.
+[ -n "$slug" ] || slug="gap-$(printf '%s' "$title" | cksum | cut -d' ' -f1)"
 day=$(date +%Y-%m-%d)
 file="$dir/$day-$slug.md"
 n=2
