@@ -156,8 +156,11 @@ def source_diff(ws, commit, task, setup_paths=()):
     specs = (["."] + [f":(exclude){p}" for p in excluded_paths(task, setup_paths)]
              + [f":(exclude,glob){g}" for g in EXCLUDED_GLOBS])
     diff = sh(["git", "diff", "--cached", "--binary", commit, "--", *specs], cwd=ws).stdout
+    modified = [n for n in touched_protected if (ws / n).exists()]  # edits, not deletions
+    test_edits = (sh(["git", "diff", "--cached", "--binary", commit, "--", *modified], cwd=ws).stdout
+                  if modified else "")
     sh(["git", "reset", "-q"], cwd=ws)
-    return diff, touched_protected
+    return diff, touched_protected, test_edits
 
 
 # ---------------------------------------------------------------- grading
@@ -212,8 +215,13 @@ def install_hidden(ws, task):
     return task["hidden_dest"]
 
 
-def grade_patch(task, patch_text, parent, runs=1):
-    """Apply a source patch to a clean checkout and run hidden + regression tests."""
+def grade_patch(task, patch_text, parent, runs=1, test_edits=""):
+    """Apply a source patch to a clean checkout and run hidden + regression tests.
+
+    The project's own tests are the contract, so they run unmodified first. If they fail
+    and the agent had edited some of them (``test_edits``, e.g. after a signature change),
+    they run again with those edits: passing then counts, flagged ``passed_with_test_edits``
+    so the edits can be reviewed. Deleted tests are never removed: the original runs."""
     ws, _ = make_workspace(task, parent)
     try:
         try:
@@ -226,13 +234,22 @@ def grade_patch(task, patch_text, parent, runs=1):
         # Later stages only run while everything so far passed: a failed run costs no live calls.
         regression = (run_tests(ws, task, task["regression"], "regression")
                       if task["regression"] and hidden_ok else None)
+        with_edits = False
+        if regression is not None and not regression["passed"] and test_edits.strip():
+            try:
+                apply_patch(ws, test_edits)
+                edited = run_tests(ws, task, task["regression"], "regression-edited")
+                if edited["passed"]:
+                    regression, with_edits = {**edited, "original": regression}, True
+            except RuntimeError:
+                pass
         live = (run_live_checks(ws, task, parent, runs)
                 if task.get("live_checks") and hidden_ok and (regression is None or regression["passed"])
                 else None)
         ok = (hidden_ok and (regression is None or regression["passed"])
               and (not task.get("live_checks") or (live is not None and all(x["passed"] for x in live))))
         return {"success": ok, "applied": True, "hidden": hidden, "regression": regression,
-                "live": live}
+                "live": live, "passed_with_test_edits": with_edits}
     finally:
         shutil.rmtree(ws, ignore_errors=True)
 
@@ -465,11 +482,13 @@ def run_one(task, arm_name, arm, rep, out_dir, model, sim_model):
         meta["task_stats"] = stats
         (run_dir / "transcript.json").write_text(json.dumps(history, ensure_ascii=False, indent=1))
         if task["kind"] == "code":
-            diff, touched = source_diff(ws, commit, task, setup_paths)
+            diff, touched, test_edits = source_diff(ws, commit, task, setup_paths)
             (run_dir / "diff.patch").write_text(diff)
+            (run_dir / "test-edits.patch").write_text(test_edits)
             meta["touched_protected"] = touched
             log(f"{task['id']}/{arm_name}/rep{rep}: grading")
-            grade = grade_patch(task, diff, parent)
+            grade = grade_patch(task, diff, parent, test_edits=test_edits)
+            meta["passed_with_test_edits"] = grade.get("passed_with_test_edits", False)
         else:
             grade = grade_answer(task, history[-1][1], env, sim_model, parent)
         (run_dir / "grade.json").write_text(json.dumps(grade, indent=1))
@@ -592,10 +611,13 @@ def report(results_dir):
             cost = sum(x["task_stats"]["cost_usd"] for x in xs) / len(xs)
             q = sum(x["task_stats"]["questions"] for x in xs) / len(xs)
             tamper = sum(bool(x.get("touched_protected")) for x in xs)
-            cells.append(f"{ok}/{len(xs)} · ${cost:.2f} · {q:.1f}q" + (f" · ⚠{tamper}" if tamper else ""))
+            edited = sum(bool(x.get("passed_with_test_edits")) for x in xs)
+            cells.append(f"{ok}/{len(xs)} · ${cost:.2f} · {q:.1f}q" + (f" · ⚠{tamper}" if tamper else "")
+                         + (f" · ✎{edited}" if edited else ""))
         lines.append(f"| {t} | " + " | ".join(cells) + " |")
     lines += ["", "Cell: hidden-test successes / runs · mean task cost · mean questions asked"
-              " · ⚠ runs that changed protected (test) files.", ""]
+              " · ⚠ runs that changed protected (test) files"
+             " · ✎ successes that needed the agent's own edits to existing tests (review them).", ""]
     noise = None
     if "plain" in arms and "plain-b" in arms:
         noise = paired_ci(by, "plain", "plain-b")
@@ -659,7 +681,9 @@ def main():
         meta = json.loads((d / "meta.json").read_text())
         task = load_task(meta["task"])
         parent = Path(tempfile.mkdtemp(prefix="grade-"))
-        g = grade_patch(task, (d / "diff.patch").read_text(), parent)
+        edits = d / "test-edits.patch"
+        g = grade_patch(task, (d / "diff.patch").read_text(), parent,
+                        test_edits=edits.read_text() if edits.exists() else "")
         (d / "grade.json").write_text(json.dumps(g, indent=1))
         meta["success"] = g["success"]
         (d / "meta.json").write_text(json.dumps(meta, indent=1))
