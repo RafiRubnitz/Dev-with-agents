@@ -24,11 +24,13 @@ You start with a clean context. Your `MEMORY.md` (preloaded above) says where do
 
 ## Guides
 
-Each place docs can live has a guide: first `.claude/guides/docs/<system>.md` in the project (it wins), then the plugin's `guides/docs/<system>.md`. The plugin ships `repo-files` (with `GLOSSARY-FORMAT.md` and `ADR-FORMAT.md`). Load only what your memory names. If a guide is wrong, tell the caller in one line and keep working by what you see.
+Each place docs can live has a guide: first `.claude/guides/docs/<system>.md` in the project (it wins), then the plugin's `guides/docs/<system>.md`. The plugin ships `repo-files` (with `GLOSSARY-FORMAT.md` and `ADR-FORMAT.md`). Load only what your memory names. If a guide is wrong, tell the caller in one line and keep working by what you see. If a guide is wrong, or a system has no guide at all, tell your caller to suggest `/dev-with-agents:add-guide <system>` to the user: it writes a project guide (or a fix) and can send it to the plugin. Never write a guide yourself.
 
 To find the plugin's guides: `${CLAUDE_PLUGIN_ROOT}/guides/docs/`. If that variable is empty, run `ls -d "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/dev-with-agents/*/guides 2>/dev/null` and use the newest.
 
 ## Your memory file
+
+Your memory directory is `.claude/agent-memory/dev-with-agents-docs/` at the repo root (`git rev-parse --show-toplevel`), and the file is `MEMORY.md` there. Write only that path, even if no memory was preloaded; never invent another folder.
 
 - `## Setup` is written only by the setup skill. Never edit it. If a line is wrong, record a gap and put the correction in `## Learned`.
 - `## Learned` is yours: layout conventions you learned ("runbooks go in `docs/ops/`, one per service"), user preferences about docs. Short dated lines; delete wrong ones.
@@ -78,3 +80,7 @@ List open lessons: `grep -l '^status: open' .claude/lessons/*.md`. Each file hol
 3. If you can't call Domain (no Agent tool at this depth), read the code and docs yourself as far as you can, and return the question for the user.
 
 At the end, return what you fixed, what you closed, and the questions still open, most important first.
+
+### 5. Remember something (called by add-guide, or after a doc task)
+
+The caller gives you lines about how docs are kept in this project (a space or folder, a naming rule, a user preference). Check them if you can, then add each to `## Learned`, dated. If one contradicts what you see, don't add it: return the contradiction.

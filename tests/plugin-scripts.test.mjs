@@ -180,7 +180,7 @@ test("env: a clean repo passes, with a warning about transcript retention", () =
   assert.match(line(r.stdout, "auto-memory"), /^OK/);
   assert.match(line(r.stdout, "subagent-depth"), /^OK/);
   assert.match(line(r.stdout, "transcripts"), /^WARN/);
-  assert.equal((r.stdout.match(/^OK +git-tracked/gm) || []).length, 7);
+  assert.equal((r.stdout.match(/^OK +git-tracked/gm) || []).length, 8);
 });
 
 test("env: not a directory, or not a git repo, fails", () => {
@@ -227,6 +227,6 @@ test("env: an ignored agent-memory, lessons or learnings path fails and names th
   fs.writeFileSync(path.join(d, ".gitignore"), ".claude/\n");
   const r = env(d);
   assert.equal(r.status, 1);
-  assert.equal((r.stdout.match(/^FAIL git-ignored/gm) || []).length, 7);
+  assert.equal((r.stdout.match(/^FAIL git-ignored/gm) || []).length, 8);
   assert.match(r.stdout, /\.gitignore:1:\.claude\//);
 });

@@ -65,7 +65,7 @@ else
   ok   "transcripts: kept $days days ($src)"
 fi
 
-# --- 4. Git tracks agent memory, lessons and learnings ---------------------
+# --- 4. Git tracks agent memory, lessons, learnings and project guides ------
 if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   fail "git: $PROJECT is not a git repository. Agent memory would not be shared."
 else
@@ -77,6 +77,7 @@ else
     ".claude/agent-memory/dev-with-agents-docs/MEMORY.md" \
     ".claude/lessons/example.md" \
     ".claude/learnings/example.md" \
+    ".claude/guides/tickets/example.md" \
     ".claude/scripts/record-lesson.sh"; do
     if rule=$(git check-ignore -v --no-index "$probe" 2>/dev/null); then
       fail "git-ignored: $probe is ignored by: ${rule%%	*}"
