@@ -8,6 +8,9 @@ Version covered: **1.0.0** (2026-11-30).
 
 ## What it is, in one paragraph
 
+**Its goal:** less project knowledge that lives only in your head, a clear owner for each part
+of the project (knowledge, tests, work), and a setup that gets better the longer you use it.
+
 A Claude Code plugin that turns a feature into a fixed path: **grill** (agree on the words and
 the requirements, one question at a time) → **spec** → **tickets** → **implement** (test-first)
 → **review** → **PR**. Along the way four agents each own one area of your project (Domain, QA,
@@ -31,21 +34,41 @@ instead of rediscovering it.
 
 ## Pros
 
-- **Knowledge stays.** What an agent learns about your tests, tickets or domain lands in its
-  memory file in the repo, not in a chat that ends. A new session doesn't start from zero.
+The plugin has three goals. Each pro below serves one of them.
+
+### 1. Knowledge that doesn't live only in your head
+
+Without it, what you know about the project (what a term means, how the tests really run, why
+a ticket is blocked) is held by you alone and re-explained every session.
+
+- **Knowledge is written down as it's learned.** What an agent finds out about your tests,
+  tickets or domain lands in its memory file in the repo, not in a chat that ends.
 - **Shared through git.** The memory, lessons and specs are plain Markdown in the repo, so the
   whole team, and every machine, gets the same knowledge and can review changes to it.
-- **Clear ownership.** One agent per area. QA is the authority on test verdicts, Docs is the
-  only writer of the glossary and decision records. Fewer contradicting notes.
-- **Requirements before code.** The grill fixes the words and the "what must not happen" first,
-  and QA checks the requirements can be tested before anything is built.
-- **One question at a time,** always with a recommended answer. Easy to follow, easy to answer
-  from a phone.
-- **Agents find the facts, you decide.** Nothing destructive or opinionated happens without you.
-- **Grows with you.** `add-guide` lets you add a new tracker or docs system yourself, without
-  waiting for a plugin release.
-- **Built on a proven base.** The flow is adapted from Matt Pocock's skills, with the agents
-  wired in.
+- **The grill fixes the words first.** Terms and decisions agreed with you go into the glossary
+  and decision records, so the next person doesn't have to ask you.
+
+### 2. Separation of authority: each part of the project managed properly
+
+- **One owner per area.** Domain manages knowledge, QA manages tests, Tickets manages the work,
+  and Docs manages the docs. Each keeps its own memory and is the authority on its area.
+- **Clear writers.** QA gives test verdicts; Docs is the only writer of the glossary and
+  decision records. Fewer contradicting notes.
+- **Requirements before code.** QA checks the requirements can be tested before anything is
+  built, and every step of the flow knows which owner to ask.
+- **Agents find the facts, you decide.** Nothing destructive or opinionated happens without you,
+  and you get one question at a time, always with a recommended answer.
+
+### 3. Getting better over time
+
+- **Agents learn per project.** Each agent's `## Learned` section grows as it works, so it gets
+  more accurate in your repo the longer you use it.
+- **Gaps get recorded and fixed.** When docs and reality disagree, a lesson is written to
+  `.claude/lessons/` and Docs fixes it.
+- **Self-reflection** captures what you taught and what the agent learned in each session, with
+  evidence, as the base for future improvement.
+- **`add-guide`** lets you teach an agent a new tracker or docs system yourself, without waiting
+  for a plugin release.
 
 ## Cons (honest)
 
