@@ -45,7 +45,23 @@ else
   ok   "subagent-depth: $depth"
 fi
 
-# --- 3. Git tracks agent memory and lessons --------------------------------
+# --- 3. Transcripts kept long enough for self-reflection ------------------
+# Claude Code deletes session transcripts after cleanupPeriodDays (default 30).
+days=""
+for f in "$HOME/.claude/settings.json" ".claude/settings.json" ".claude/settings.local.json"; do
+  [ -f "$f" ] || continue
+  v=$(grep -oE '"cleanupPeriodDays"[[:space:]]*:[[:space:]]*[0-9]+' "$f" | grep -oE '[0-9]+$' || true)
+  [ -n "$v" ] && days="$v" && src="$f"
+done
+if [ -z "$days" ]; then
+  warn "transcripts: cleanupPeriodDays not set, so sessions are deleted after 30 days. Raise it if you want to reflect on older sessions."
+elif [ "$days" -lt 30 ]; then
+  warn "transcripts: cleanupPeriodDays=$days in $src. Sessions are deleted after $days days."
+else
+  ok   "transcripts: kept $days days ($src)"
+fi
+
+# --- 4. Git tracks agent memory, lessons and learnings ---------------------
 if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   fail "git: $PROJECT is not a git repository. Agent memory would not be shared."
 else
@@ -56,6 +72,7 @@ else
     ".claude/agent-memory/dev-with-agents-tickets/MEMORY.md" \
     ".claude/agent-memory/dev-with-agents-docs/MEMORY.md" \
     ".claude/lessons/example.md" \
+    ".claude/learnings/example.md" \
     ".claude/scripts/record-lesson.sh"; do
     if rule=$(git check-ignore -v --no-index "$probe" 2>/dev/null); then
       fail "git-ignored: $probe is ignored by: ${rule%%	*}"
