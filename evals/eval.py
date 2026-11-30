@@ -51,6 +51,9 @@ PASS_ENV = [
 ]
 AGENT_TOOLS = "Read,Edit,Write,Glob,Grep,Bash,Agent,Task,Skill,TodoWrite,NotebookEdit"
 MAX_EXCHANGES = 12
+# rafi (2026-11-30): the project's existing tests are the contract and must pass unmodified;
+# an agent's edits to them are saved (test-edits.patch) for review but never used to pass.
+ALLOW_TEST_EDITS = False
 MIN_TASKS, MIN_REPS = 3, 2  # below this the report gives no verdict
 
 
@@ -235,7 +238,7 @@ def grade_patch(task, patch_text, parent, runs=1, test_edits=""):
         regression = (run_tests(ws, task, task["regression"], "regression")
                       if task["regression"] and hidden_ok else None)
         with_edits = False
-        if regression is not None and not regression["passed"] and test_edits.strip():
+        if ALLOW_TEST_EDITS and regression is not None and not regression["passed"] and test_edits.strip():
             try:
                 apply_patch(ws, test_edits)
                 edited = run_tests(ws, task, task["regression"], "regression-edited")

@@ -33,7 +33,7 @@ A measure is used only after it has shown it can tell right from wrong.
 3. **No way to see the answers.** Hidden tests live only in `evals/tasks/<id>/hidden/`.
    The agent works in a fresh clone of the target repo, and loads a copy of the plugin
    without `evals/`, `tests/` and `.git`, so `${CLAUDE_PLUGIN_ROOT}` can't reach them.
-4. **No credit for its own tests.** (If the original tests fail and the agent had edited some of them, they run again with its edits; a pass then counts but is marked ✎ for review. Deleted tests still run.) Grading takes the agent's diff, drops excluded paths
+4. **No credit for its own tests.** (The project's existing tests must pass unmodified; an agent's edits to them are kept in `test-edits.patch` for review only.) Grading takes the agent's diff, drops excluded paths
    (`.claude/`, `CLAUDE.md`, `docs/specs/`, and the task's `protected` paths such as
    `tests/`), applies it to a clean checkout, then adds the hidden tests and runs them.
 5. **Same simulated user for every arm.** The plugin asks questions (grill-me, one at a
