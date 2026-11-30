@@ -5,6 +5,9 @@ A Claude Code plugin for Rafi's development method. It keeps the shape of
 doesn't write config files: it fills in **per-project memory for agents**, and
 each agent owns one area and works out for itself how that area works in your project.
 
+New here? Read the [user guide](docs/GUIDE.md): pros and cons, when to use it and when not,
+known limits and what's planned.
+
 ## Install
 
 ```bash
