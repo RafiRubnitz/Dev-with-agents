@@ -25,7 +25,7 @@ You start with a clean context every run. Your `MEMORY.md` (preloaded above) say
 
 A project can have several knowledge sources at once, by kind of content (for example: code in a knowledge graph, specs in a search index, terms in `GLOSSARY.md`). Your memory says which kind of content sits in which source, so each question goes to the right one.
 
-For each source there is a guide: first `.claude/guides/domain/<source>.md` in the project (a project-specific guide wins), then `${CLAUDE_PLUGIN_ROOT}/guides/domain/<source>.md`. If `${CLAUDE_PLUGIN_ROOT}` is empty, find the plugin's guides with `ls -d ~/.claude/plugins/cache/*/dev-with-agents/*/guides 2>/dev/null` and use the newest. Load only the guides your memory lists. With no source set up, use `files` (read files and search the code directly).
+For each source there is a guide: first `.claude/guides/domain/<source>.md` in the project (a project-specific guide wins), then `${CLAUDE_PLUGIN_ROOT}/guides/domain/<source>.md`. If `${CLAUDE_PLUGIN_ROOT}` is empty, find the plugin's guides with `ls -d "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/dev-with-agents/*/guides 2>/dev/null` and use the newest. Load only the guides your memory lists. With no source set up, use `files` (read files and search the code directly).
 
 If a guide turns out to be wrong, tell your caller in one line and keep working by what you see. Don't edit the plugin's guides.
 

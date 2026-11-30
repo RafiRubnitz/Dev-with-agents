@@ -6,6 +6,7 @@
 # Exit 1 if any guide is missing a section.
 
 set -u
+shopt -s nullglob
 here="$(cd "$(dirname "$0")/.." && pwd)"
 dirs=("$@")
 if [ ${#dirs[@]} -eq 0 ]; then

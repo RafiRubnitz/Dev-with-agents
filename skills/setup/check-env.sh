@@ -20,12 +20,16 @@ am_off=""
 if [ -n "${CLAUDE_CODE_DISABLE_AUTO_MEMORY:-}" ] && [ "${CLAUDE_CODE_DISABLE_AUTO_MEMORY}" != "0" ]; then
   am_off="env CLAUDE_CODE_DISABLE_AUTO_MEMORY=${CLAUDE_CODE_DISABLE_AUTO_MEMORY}"
 fi
+# Settings files from lowest to highest precedence: the last one that sets it wins.
+am_setting=""
 for f in "$HOME/.claude/settings.json" ".claude/settings.json" ".claude/settings.local.json"; do
   [ -f "$f" ] || continue
-  if grep -Eq '"autoMemoryEnabled"[[:space:]]*:[[:space:]]*false' "$f"; then
-    am_off="${am_off:+$am_off; }autoMemoryEnabled=false in $f"
-  fi
+  if grep -Eq '"autoMemoryEnabled"[[:space:]]*:[[:space:]]*false' "$f"; then am_setting="false:$f"
+  elif grep -Eq '"autoMemoryEnabled"[[:space:]]*:[[:space:]]*true' "$f"; then am_setting="true:$f"; fi
 done
+if [ "${am_setting%%:*}" = "false" ]; then
+  am_off="${am_off:+$am_off; }autoMemoryEnabled=false in ${am_setting#*:}"
+fi
 if [ -n "$am_off" ]; then
   fail "auto-memory: off ($am_off). Agents will get no memory at all."
 else
