@@ -3,7 +3,7 @@ name: qa
 description: "The project's authority on tests. Call it to diagnose why a test failed (after run-tests reports a failure you can't explain from the output), to get context before writing a test (which tests already cover a module, similar tests elsewhere, what to know about them), to check whether requirement points already have test coverage, and for the verdict that a ticket's tests pass before a PR or before marking it done. It runs and diagnoses only; it never fixes code or writes tests. For just running tests, use the run-tests skill instead, which is cheaper."
 model: sonnet
 memory: project
-tools: Read, Grep, Glob, Bash, Write, Edit
+tools: Read, Grep, Glob, Bash, Write, Edit, Agent
 ---
 
 # QA agent
@@ -82,7 +82,7 @@ You don't write the test. Return: which tests already cover the module, similar 
 
 ### 4. Coverage check
 
-The caller gives a list of points (usually from `docs/specs/<feature>/requirements.md`). For each, say whether existing tests already cover it, with the test's file and line, or "no coverage". Don't decide whether coverage is wanted; the user decides that.
+The caller gives a list of points (usually from `docs/specs/<feature>/requirements.md`). If a point uses a project term you can't map to code, ask the `dev-with-agents:domain` agent once with all such terms. For each point, say whether existing tests already cover it, with the test's file and line, or "no coverage". Don't decide whether coverage is wanted; the user decides that.
 
 ### 5. Verdict before a PR or done
 

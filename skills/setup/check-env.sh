@@ -51,7 +51,10 @@ if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 else
   # Probe paths: files that do not need to exist for check-ignore to answer.
   for probe in \
+    ".claude/agent-memory/dev-with-agents-domain/MEMORY.md" \
     ".claude/agent-memory/dev-with-agents-qa/MEMORY.md" \
+    ".claude/agent-memory/dev-with-agents-tickets/MEMORY.md" \
+    ".claude/agent-memory/dev-with-agents-docs/MEMORY.md" \
     ".claude/lessons/example.md" \
     ".claude/scripts/record-lesson.sh"; do
     if rule=$(git check-ignore -v --no-index "$probe" 2>/dev/null); then
