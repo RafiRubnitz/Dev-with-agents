@@ -1,9 +1,18 @@
 {
   "name": "dev-with-agents",
-  "version": "0.5.0",
+  "version": "1.0.0",
   "description": "Rafi's development method for Claude Code: a setup that builds per-project agent memory, and four agents that each own one area (Domain, QA, Tickets, Docs), and a grill-to-PR flow that calls them.",
-  "author": { "name": "Rafi Rubnitz", "url": "https://github.com/RafiRubnitz" },
+  "author": {
+    "name": "Rafi Rubnitz",
+    "url": "https://github.com/RafiRubnitz"
+  },
   "repository": "https://github.com/RafiRubnitz/dev-with-agents",
   "license": "MIT",
-  "keywords": ["engineering", "agents", "qa", "tests", "setup"]
+  "keywords": [
+    "engineering",
+    "agents",
+    "qa",
+    "tests",
+    "setup"
+  ]
 }

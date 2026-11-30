@@ -10,8 +10,7 @@
       "name": "dev-with-agents",
       "source": "./",
       "description": "Rafi's development method: a setup that builds per-project agent memory, four agents (Domain, QA, Tickets, Docs) and a grill-to-PR flow that calls them.",
-      "category": "engineering",
-      "version": "0.5.0"
+      "category": "engineering"
     }
   ]
 }

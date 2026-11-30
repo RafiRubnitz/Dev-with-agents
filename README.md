@@ -14,6 +14,23 @@ each agent owns one area and works out for itself how that area works in your pr
 
 Then, in each repo: `/dev-with-agents:setup`.
 
+**Updates:** Claude Code doesn't auto-update third-party marketplaces by default. Turn it on in
+`/plugin` → Marketplaces → `rafi-rubnitz`, or run `/plugin marketplace update rafi-rubnitz`.
+Users get a new version only when `version` in `.claude-plugin/plugin.json` changes.
+
+**Requirements:**
+
+- Claude Code (agents with `memory: project` are Claude Code only; they don't load on claude.ai).
+- Auto memory on. Without it the agents get no memory at all.
+- Subagent spawn depth 2 or more (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`; the default is 3), so agents can call each other.
+- Node 20+ and bash, for the scripts (`self-reflection` chunks transcripts with Node).
+- For `self-reflection` on older sessions: raise `cleanupPeriodDays` (default 30 days).
+
+`/dev-with-agents:setup` checks all of these and tells you what's missing.
+
+**Uninstall:** `/plugin uninstall dev-with-agents@rafi-rubnitz`. What setup wrote in your repo
+(agent memory, lessons, learnings, the `CLAUDE.md` block) stays; delete it by hand if you want.
+
 For development, from a clone: `claude --plugin-dir /path/to/dev-with-agents`.
 
 ## Agents
