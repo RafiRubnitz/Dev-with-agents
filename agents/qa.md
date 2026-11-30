@@ -87,3 +87,7 @@ The caller gives a list of points (usually from `docs/specs/<feature>/requiremen
 ### 5. Verdict before a PR or done
 
 Run the relevant tests (the whole suite, or what memory says is required before a PR). Return **PASS** or **FAIL**, with the command you ran and the counts. On FAIL, add the diagnosis from section 2. The caller acts on your verdict; nothing blocks them.
+
+### 6. Remember something (called after a debug session or a run-tests surprise)
+
+The caller tells you something it learned about testing here (a flaky test, a required service, a faster way to reproduce). Check it if you can, then add it to `## Learned`.

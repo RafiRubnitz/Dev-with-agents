@@ -141,6 +141,7 @@ Show the user the final `## Setup` draft for each agent and the CLAUDE.md block,
    - **Docs:** `dev-with-agents:docs` is the only writer of the glossary and the decision records, and fixes the gaps in `.claude/lessons/`. Send it approved terms and decisions; don't write those files yourself.
    - **Gaps between docs and reality:** record each one with `.claude/scripts/record-lesson.sh` (see `--help`); never edit `.claude/lessons/` by hand. Keep working according to what you saw.
    - **One question at a time** to the user, always with a recommended answer.
+   - **Something broken:** the `diagnosing-bugs` skill. **Not sure what to run:** `/dev-with-agents:ask-rafi`.
    - **Flow:** `/dev-with-agents:grill-me` → `/dev-with-agents:to-spec` → `/dev-with-agents:to-tickets` → `/dev-with-agents:implement` (with `tdd`, `run-tests`, `code-review`) → the `pr` skill.
 
    Set up by `/dev-with-agents:setup` on <date>. Re-run it to refresh.
