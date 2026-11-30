@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Record one gap between what is written (docs, memory, a guide) and what
+# actually happens. Agents never edit .claude/lessons/ by hand; they run this.
+# The dev-with-agents setup copies this file to .claude/scripts/record-lesson.sh.
+#
+# Usage:
+#   record-lesson.sh --agent qa --title "test:unit needs docker" \
+#     --source "README.md:42" --says "npm test runs offline" \
+#     --actual "npm test fails without docker" \
+#     --evidence-cmd "npm test" --evidence-out "Error: connect ECONNREFUSED ..."
+#
+# Every flag is required. A record without evidence is refused.
+
+set -euo pipefail
+
+agent="" title="" source="" says="" actual="" ecmd="" eout=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --agent) agent="$2"; shift 2 ;;
+    --title) title="$2"; shift 2 ;;
+    --source) source="$2"; shift 2 ;;
+    --says) says="$2"; shift 2 ;;
+    --actual) actual="$2"; shift 2 ;;
+    --evidence-cmd) ecmd="$2"; shift 2 ;;
+    --evidence-out) eout="$2"; shift 2 ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    *) echo "record-lesson: unknown flag $1" >&2; exit 2 ;;
+  esac
+done
+
+missing=()
+for v in agent title source says actual ecmd eout; do
+  [ -n "${!v}" ] || missing+=("$v")
+done
+if [ ${#missing[@]} -gt 0 ]; then
+  echo "record-lesson: refused, missing: ${missing[*]} (evidence is required)" >&2
+  exit 2
+fi
+
+root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+dir="$root/.claude/lessons"
+mkdir -p "$dir"
+
+slug=$(printf '%s' "$title" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -c1-60)
+[ -n "$slug" ] || slug="gap"
+day=$(date +%Y-%m-%d)
+file="$dir/$day-$slug.md"
+n=2
+while [ -e "$file" ]; do file="$dir/$day-$slug-$n.md"; n=$((n+1)); done
+
+cat > "$file" <<EOF
+---
+title: $title
+found_by: $agent
+found_at: $(date -u +%Y-%m-%dT%H:%M:%SZ)
+source: $source
+status: open
+---
+
+## What the source says
+$says
+
+## What actually happens
+$actual
+
+## Evidence
+\`\`\`
+\$ $ecmd
+$eout
+\`\`\`
+EOF
+
+echo "$file"
