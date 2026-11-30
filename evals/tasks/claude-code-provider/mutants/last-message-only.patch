@@ -1,0 +1,411 @@
+diff --git a/src/harness/core/consts.py b/src/harness/core/consts.py
+index 47abf66..559e1c1 100644
+--- a/src/harness/core/consts.py
++++ b/src/harness/core/consts.py
+@@ -110,9 +110,12 @@ class ErrorKind(StrEnum):
+     CONTEXT_OVERFLOW = "context_overflow"
+     AUTH = "auth"
+     INVALID_REQUEST = "invalid_request"
++    UNAVAILABLE = "unavailable"  # the provider can't run here (e.g. a CLI not installed)
+ 
+ 
+ RETRYABLE_KINDS: Final = frozenset({ErrorKind.RATE_LIMIT, ErrorKind.OVERLOADED, ErrorKind.TIMEOUT})
++FALLBACK_ONLY_KINDS: Final = frozenset({ErrorKind.UNAVAILABLE})
++"""Not worth retrying (the same call fails again), but another model may still work."""
+ 
+ 
+ class DenySource(StrEnum):
+@@ -173,6 +176,7 @@ ERROR_CODE_BY_KIND: Final = {
+     ErrorKind.CONTEXT_OVERFLOW: ErrorCode.MODEL_CONTEXT_OVERFLOW,
+     ErrorKind.AUTH: ErrorCode.MODEL_AUTH,
+     ErrorKind.INVALID_REQUEST: ErrorCode.MODEL_INVALID_REQUEST,
++    ErrorKind.UNAVAILABLE: ErrorCode.MODEL_AUTH,
+ }
+ 
+ 
+@@ -360,6 +364,7 @@ class ProviderId(StrEnum):
+     ANTHROPIC = "anthropic"
+     OPENAI = "openai"
+     DEEPSEEK = "deepseek"
++    CLAUDE_CODE = "claude-code"
+ 
+ 
+ class AddressType(StrEnum):
+diff --git a/src/harness/dispatcher.py b/src/harness/dispatcher.py
+index 6b37622..7d0496d 100644
+--- a/src/harness/dispatcher.py
++++ b/src/harness/dispatcher.py
+@@ -92,7 +92,10 @@ class CommandDispatcher:
+             tools=[definition.name for definition in definitions],
+             tool_groups=sorted({d.group for d in definitions if d.group is not None}),
+             providers=[provider.value for provider in ProviderId],
+-            key_names=[*(provider.value for provider in ProviderId), WEB_SECRET_NAME],
++            key_names=[
++                *(p.value for p in ProviderId if p is not ProviderId.CLAUDE_CODE),
++                WEB_SECRET_NAME,
++            ],
+             user_profile=self._parts.config.user_profile(),
+             model_providers={alias: m.provider.value for alias, m in config.models.items()},
+             keys=self._keys(config),
+diff --git a/src/harness/models/__init__.py b/src/harness/models/__init__.py
+index 189f9fe..4a44967 100644
+--- a/src/harness/models/__init__.py
++++ b/src/harness/models/__init__.py
+@@ -11,6 +11,7 @@ from harness.core.types import Clock, ModelProfile, ModelRequest, ModelResponse,
+ from harness.models import consts
+ from harness.models.adapters.anthropic import AnthropicAdapter
+ from harness.models.adapters.base import AdapterSettings, ProviderAdapter, SettingsProvider
++from harness.models.adapters.claude_code import ClaudeCodeAdapter
+ from harness.models.adapters.openai import DeepSeekAdapter, OpenAIAdapter
+ from harness.models.budget import BudgetGuard, BudgetNotifier, CostLedger
+ from harness.models.call_log import CallSink, JsonlCallLog
+@@ -72,6 +73,7 @@ def build_gateway(config: ConfigManager, clock: Clock, logs_dir: Path) -> Defaul
+         ProviderId.ANTHROPIC: AnthropicAdapter(provider_settings(config, ProviderId.ANTHROPIC)),
+         ProviderId.OPENAI: OpenAIAdapter(provider_settings(config, ProviderId.OPENAI)),
+         ProviderId.DEEPSEEK: DeepSeekAdapter(provider_settings(config, ProviderId.DEEPSEEK)),
++        ProviderId.CLAUDE_CODE: ClaudeCodeAdapter(),
+     }
+     call_log = JsonlCallLog(logs_dir / consts.CALL_LOG_FILENAME)
+     return DefaultModelGateway(config, adapters, clock, [call_log])
+@@ -83,6 +85,7 @@ __all__ = [
+     "BudgetGuard",
+     "BudgetNotifier",
+     "CallSink",
++    "ClaudeCodeAdapter",
+     "CostLedger",
+     "DeepSeekAdapter",
+     "DefaultModelGateway",
+diff --git a/src/harness/models/adapters/claude_code.py b/src/harness/models/adapters/claude_code.py
+new file mode 100644
+index 0000000..6171e6c
+--- /dev/null
++++ b/src/harness/models/adapters/claude_code.py
+@@ -0,0 +1,272 @@
++"""Claude Code as a provider: each model call runs ``claude -p`` (a subscription, not the API).
++
++Claude Code is used only as the model. Its own tools are turned off (``--tools ""``); the
++harness's tools are described in the system prompt, and the model answers in a fixed JSON
++shape (``--json-schema``) that holds its text and the tool calls it wants. So the harness's
++tool registry, permissions and hooks stay in charge of every call.
++"""
++
++import asyncio
++import json
++import shutil
++import uuid
++from collections.abc import AsyncIterator, Mapping
++from typing import Final, cast
++
++from pydantic import JsonValue
++
++from harness.core.consts import ErrorKind, ProviderId, StopReason, StreamEventType
++from harness.core.errors import GatewayError
++from harness.core.types import (
++    Capabilities,
++    ContentBlock,
++    ModelRequest,
++    ModelResponse,
++    StreamEvent,
++    TextBlock,
++    ThinkingBlock,
++    ToolCallBlock,
++    ToolResultBlock,
++    Usage,
++)
++from harness.models.catalog import load_catalog
++
++CLAUDE_BINARY: Final = "claude"
++MSG_NOT_INSTALLED: Final = (
++    "Claude Code is not installed: the `claude` command was not found on PATH. "
++    "Install Claude Code, then run `claude` once to log in."
++)
++MSG_NOT_LOGGED_IN: Final = "Claude Code is not logged in: run `claude` and log in, then retry."
++MSG_FAILED: Final = "claude -p failed (exit {code}): {detail}"
++MSG_BAD_OUTPUT: Final = "claude -p returned output that is not the expected JSON: {detail}"
++_LOGIN_MARKERS: Final = ("not logged in", "/login", "please log in", "invalid api key")
++_DETAIL_CHARS: Final = 400
++
++RESPONSE_SCHEMA: Final[dict[str, JsonValue]] = {
++    "type": "object",
++    "properties": {
++        "text": {"type": "string"},
++        "tool_calls": {
++            "type": "array",
++            "items": {
++                "type": "object",
++                "properties": {"name": {"type": "string"}, "input": {"type": "object"}},
++                "required": ["name", "input"],
++            },
++        },
++    },
++    "required": ["text", "tool_calls"],
++}
++
++_TOOLS_HEADER: Final = (
++    "You have NO native tools in this session. The tools below are NOT callable directly: "
++    "to use one, put it in the `tool_calls` array of your JSON answer (name and input "
++    "object), and the harness runs it and sends the result back in the next message. "
++    "Never claim a tool is unavailable; request it through `tool_calls`. "
++    "Leave `tool_calls` empty when you are done.\n"
++)
++
++
++def _block_text(block: ContentBlock) -> str:
++    if isinstance(block, TextBlock):
++        return block.text
++    if isinstance(block, ThinkingBlock):
++        return ""
++    if isinstance(block, ToolCallBlock):
++        call = {"id": block.id, "name": block.name, "input": block.input}
++        return f"[tool call] {json.dumps(call, ensure_ascii=False)}"
++    if isinstance(block, ToolResultBlock):
++        inner = "\n".join(_block_text(b) for b in block.content)
++        flag = " (error)" if block.is_error else ""
++        return f"[tool result for {block.call_id}{flag}]\n{inner}"
++    return f"[{block.type} omitted]"
++
++
++def render_conversation(req: ModelRequest) -> str:
++    """The whole conversation as one prompt (``claude -p`` keeps no state between calls)."""
++    parts = []
++    for message in req.messages[-1:]:
++        body = "\n".join(t for t in (_block_text(b) for b in message.content) if t)
++        parts.append(f"## {message.role}\n{body}")
++    return "\n\n".join(parts)
++
++
++def render_system(req: ModelRequest) -> str:
++    if isinstance(req.system, str):
++        system = req.system
++    elif req.system:
++        system = "\n".join(_block_text(b) for b in req.system)
++    else:
++        system = ""
++    if req.tools:
++        specs = [
++            {"name": t.name, "description": t.description, "input_schema": t.input_schema}
++            for t in req.tools
++        ]
++        system += "\n\n" + _TOOLS_HEADER + json.dumps(specs, ensure_ascii=False, indent=1)
++    return system.strip()
++
++
++def build_command(req: ModelRequest, binary: str) -> list[str]:
++    command = [
++        binary,
++        "-p",
++        "--output-format",
++        "json",
++        "--model",
++        req.model,
++        "--tools",
++        "",
++        "--json-schema",
++        json.dumps(RESPONSE_SCHEMA),
++    ]
++    system = render_system(req)
++    if system:
++        command += ["--system-prompt", system]
++    return command
++
++
++def _usage(raw: Mapping[str, object]) -> Usage:
++    usage = raw.get("usage")
++    if not isinstance(usage, Mapping):
++        return Usage()
++
++    def number(key: str) -> int:
++        value = usage.get(key)
++        return value if isinstance(value, int) else 0
++
++    return Usage(
++        input=number("input_tokens"),
++        output=number("output_tokens"),
++        cache_read=number("cache_read_input_tokens"),
++        cache_write=number("cache_creation_input_tokens"),
++    )
++
++
++def _structured(raw: Mapping[str, object]) -> Mapping[str, object]:
++    data = raw.get("structured_output")
++    if isinstance(data, Mapping):
++        return data
++    result = raw.get("result")
++    if isinstance(result, str):
++        try:
++            parsed = json.loads(result)
++        except json.JSONDecodeError:
++            return {"text": result, "tool_calls": []}
++        if isinstance(parsed, Mapping):
++            return parsed
++    return {"text": "", "tool_calls": []}
++
++
++class ClaudeCodeAdapter:
++    """Runs one ``claude -p`` per model call."""
++
++    id = ProviderId.CLAUDE_CODE
++
++    def __init__(self, binary: str = CLAUDE_BINARY) -> None:
++        self._binary = binary
++
++    def capabilities(self, model_id: str) -> Capabilities:
++        entry = load_catalog().find(self.id, model_id)
++        return entry.capabilities if entry else Capabilities(tools=True)
++
++    def to_provider(self, req: ModelRequest) -> dict[str, JsonValue]:
++        return {"argv": list(build_command(req, self._binary)), "stdin": render_conversation(req)}
++
++    def from_provider(self, raw: object) -> ModelResponse:
++        if not isinstance(raw, Mapping):
++            raise self._error(MSG_BAD_OUTPUT.format(detail=repr(raw)[:_DETAIL_CHARS]), "", ErrorKind.INVALID_REQUEST)
++        data = _structured(raw)
++        content: list[ContentBlock] = []
++        text = data.get("text")
++        if isinstance(text, str) and text:
++            content.append(TextBlock(text=text))
++        calls = data.get("tool_calls")
++        for call in calls if isinstance(calls, list) else []:
++            if isinstance(call, Mapping) and isinstance(call.get("name"), str):
++                given = call.get("input")
++                content.append(
++                    ToolCallBlock(
++                        id=f"call_{uuid.uuid4().hex[:12]}",
++                        name=str(call["name"]),
++                        input=dict(given) if isinstance(given, Mapping) else {},
++                    )
++                )
++        has_calls = any(isinstance(b, ToolCallBlock) for b in content)
++        return ModelResponse(
++            content=content,
++            stop_reason=StopReason.TOOL_CALL if has_calls else StopReason.END,
++            usage=_usage(raw),
++            cost_usd=0.0,  # a subscription: nothing is charged per call
++            model_used=str(raw.get("model") or ""),
++        )
++
++    def _error(self, message: str, model: str, kind: ErrorKind = ErrorKind.UNAVAILABLE) -> GatewayError:
++        return GatewayError(message, kind=kind, provider=self.id, model=model)
++
++    async def _run(self, req: ModelRequest) -> Mapping[str, object]:
++        binary = shutil.which(self._binary)
++        if binary is None:
++            raise self._error(MSG_NOT_INSTALLED, req.model)
++        try:
++            process = await asyncio.create_subprocess_exec(
++                *build_command(req, binary),
++                stdin=asyncio.subprocess.PIPE,
++                stdout=asyncio.subprocess.PIPE,
++                stderr=asyncio.subprocess.PIPE,
++            )
++        except FileNotFoundError as error:
++            raise self._error(MSG_NOT_INSTALLED, req.model) from error
++        stdout, stderr = await process.communicate(render_conversation(req).encode("utf-8"))
++        out = stdout.decode("utf-8", errors="replace")
++        err = stderr.decode("utf-8", errors="replace")
++        try:
++            raw = json.loads(out) if out.strip() else None
++        except json.JSONDecodeError:
++            raw = None
++        detail = (err or out).strip()[-_DETAIL_CHARS:]
++        failed = process.returncode != 0 or not isinstance(raw, Mapping) or raw.get("is_error")
++        if failed:
++            text = f"{detail} {raw.get('result', '') if isinstance(raw, Mapping) else ''}"
++            if any(marker in text.lower() for marker in _LOGIN_MARKERS):
++                raise self._error(MSG_NOT_LOGGED_IN, req.model)
++            if not isinstance(raw, Mapping) and process.returncode == 0:
++                raise self._error(
++                    MSG_BAD_OUTPUT.format(detail=detail), req.model, ErrorKind.INVALID_REQUEST
++                )
++            raise self._error(
++                MSG_FAILED.format(code=process.returncode, detail=detail),
++                req.model,
++                ErrorKind.OVERLOADED,
++            )
++        return cast("Mapping[str, object]", raw)
++
++    async def stream(self, req: ModelRequest) -> AsyncIterator[StreamEvent]:
++        raw = await self._run(req)
++        response = self.from_provider(raw)
++        yield StreamEvent(type=StreamEventType.START)
++        for block in response.content:
++            if isinstance(block, TextBlock):
++                yield StreamEvent(type=StreamEventType.TEXT_DELTA, text=block.text)
++            elif isinstance(block, ToolCallBlock):
++                yield StreamEvent(
++                    type=StreamEventType.TOOL_CALL_START, call_id=block.id, tool_name=block.name
++                )
++                yield StreamEvent(
++                    type=StreamEventType.TOOL_CALL_DELTA,
++                    call_id=block.id,
++                    input_json_delta=json.dumps(block.input),
++                )
++                yield StreamEvent(
++                    type=StreamEventType.TOOL_CALL_END, call_id=block.id, tool_call=block
++                )
++        yield StreamEvent(type=StreamEventType.USAGE, usage=response.usage)
++        yield StreamEvent(type=StreamEventType.END, response=response)
++
++    def classify_error(self, e: Exception) -> GatewayError:
++        if isinstance(e, GatewayError):
++            return e
++        return self._error(str(e), "", ErrorKind.OVERLOADED)
++
++    async def count_tokens(self, req: ModelRequest) -> int | None:
++        return None
+diff --git a/src/harness/models/catalog.yaml b/src/harness/models/catalog.yaml
+index f0946a2..07b7b3f 100644
+--- a/src/harness/models/catalog.yaml
++++ b/src/harness/models/catalog.yaml
+@@ -67,3 +67,29 @@ models:
+     capabilities:
+       { tools: true, images: false, files: false, thinking: true, json_schema: false, prompt_cache: auto }
+     prices: { input: 0.28, output: 0.42, cache_read: 0.028, cache_write: 0.0 }
++
++  # Claude Code (`claude -p`, a subscription): no per-call price, so the dollar budget
++  # counts these calls as 0. Tokens are still recorded.
++  - provider: claude-code
++    id: claude-opus-5-5
++    context_window: 200000
++    max_output_tokens: 32000
++    capabilities:
++      { tools: true, images: false, files: false, thinking: false, json_schema: true, prompt_cache: none }
++    prices: { input: 0.0, output: 0.0, cache_read: 0.0, cache_write: 0.0 }
++
++  - provider: claude-code
++    id: claude-sonnet-5-5
++    context_window: 200000
++    max_output_tokens: 32000
++    capabilities:
++      { tools: true, images: false, files: false, thinking: false, json_schema: true, prompt_cache: none }
++    prices: { input: 0.0, output: 0.0, cache_read: 0.0, cache_write: 0.0 }
++
++  - provider: claude-code
++    id: claude-haiku-5-5
++    context_window: 200000
++    max_output_tokens: 16000
++    capabilities:
++      { tools: true, images: false, files: false, thinking: false, json_schema: true, prompt_cache: none }
++    prices: { input: 0.0, output: 0.0, cache_read: 0.0, cache_write: 0.0 }
+diff --git a/src/harness/models/gateway.py b/src/harness/models/gateway.py
+index e0db373..5761a6b 100644
+--- a/src/harness/models/gateway.py
++++ b/src/harness/models/gateway.py
+@@ -7,7 +7,7 @@ from dataclasses import dataclass
+ from loguru import logger
+ 
+ from harness.config import ConfigManager, LimitsConfig
+-from harness.core.consts import ErrorKind, ProviderId, StreamEventType
++from harness.core.consts import FALLBACK_ONLY_KINDS, ErrorKind, ProviderId, StreamEventType
+ from harness.core.errors import ConfigError, GatewayError
+ from harness.core.records import ModelCallRecord
+ from harness.core.types import (
+@@ -172,7 +172,7 @@ class DefaultModelGateway:
+             except GatewayError as error:
+                 failure = error
+                 logger.warning("model call failed on {}: {}", profile.id, error.message)
+-                if not error.retryable or state.emitted:
++                if not (error.retryable or error.kind in FALLBACK_ONLY_KINDS) or state.emitted:
+                     break
+             else:
+                 return

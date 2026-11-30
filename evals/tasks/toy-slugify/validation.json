@@ -1,0 +1,10 @@
+{
+  "task": "toy-slugify",
+  "ok": true,
+  "problems": [],
+  "mutants_caught_by": {
+    "ascii-only.patch": "hidden tests",
+    "no-collapse.patch": "hidden tests"
+  },
+  "checked_at": "2026-11-29T12:12:33+00:00"
+}

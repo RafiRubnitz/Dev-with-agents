@@ -1,0 +1,13 @@
+diff --git a/textkit/slug.py b/textkit/slug.py
+new file mode 100644
+index 0000000..921580e
+--- /dev/null
++++ b/textkit/slug.py
+@@ -0,0 +1,7 @@
++import re
++
++
++def slugify(text: str) -> str:
++    """A URL slug: lowercase words, letters of any script kept, joined by single hyphens."""
++    words = re.findall(r"[^\W_]+", text.lower())
++    return "-".join(words)

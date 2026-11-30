@@ -1,0 +1,11 @@
+{
+  "kind": "code",
+  "repo": "fixture",
+  "test_cmd": ["python3", "-m", "pytest", "-q", "-p", "no:cacheprovider"],
+  "regression": ["tests"],
+  "protected": ["tests"],
+  "hidden_dest": "tests/_hidden_eval",
+  "flaky_runs": 2,
+  "timeout_s": 120,
+  "note": "Harness self-test only. Not part of any real comparison."
+}
